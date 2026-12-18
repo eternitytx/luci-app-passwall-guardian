@@ -1,0 +1,48 @@
+name: Build packages
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  packages:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Test and package
+        run: |
+          node --check root/www/luci-static/resources/guardian.js
+          docker run --rm -v "$PWD:/src" -w /src alpine:3.23 sh -ec '
+            apk add --no-cache python3 lua5.1
+            for f in $(find root -name "*.lua"); do lua5.1 -e "assert(loadfile([[$f]]))"; done
+            lua5.1 tests/core.lua
+            chown -R 0:0 root
+            python3 tools/package.py
+            python3 tools/package.py apk
+            apk verify --allow-untrusted dist/*.apk
+          '
+          cd dist && sha256sum *.apk *.ipk > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: guardian
+          path: dist/
+          if-no-files-found: error
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: packages
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: guardian
+          path: dist
+      - run: gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --verify-tag --prerelease --generate-notes
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
