@@ -7,7 +7,7 @@ OpenWrt 的 PassWall 辅助插件。在 LuCI 的 **服务 → PassWall Guardian*
 ## 兼容范围 / Compatibility
 
 * PassWall with unified `@global[0].node`, local `node_socks_port`, `app.sh run_socks no_run=1`, and `acl/default/global.json`. Developed against PassWall 26.12.13-r1. No PassWall 2, split TCP/UDP, shunt or load-balancer support.
-* Requires LuCI Lua controllers (native or compatible bridge), Lua 5.1, UCI, nixio, jsonc, curl with SOCKS5h, timeout, flock, procd, CA certificates and iproute utilities. Some custom images include the bridge in LuCI itself. Use matching firmware feeds. If a dependency is unavailable, do not force installation.
+* Requires LuCI Lua controllers (native or compatible bridge), Lua 5.1, UCI, nixio, jsonc, curl with SOCKS5h, timeout, flock, procd, CA certificates and iproute utilities. BusyBox flock is sufficient. If flock is missing, install it separately before using automatic switching. Some custom images include the bridge in LuCI itself. Use matching firmware feeds. If a dependency is unavailable, do not force installation.
 * Candidate testing uses the installed Xray or sing-box generator for ordinary Shadowsocks, VLESS, VMess, Trojan, Hysteria2 and TUIC entries. Actual protocol and transport support depends on the installed core. A mismatching generated listener, tag or server is rejected. Not every combination has been tested.
 * 只接管使用统一主节点的 PassWall。旧版分离 TCP/UDP、复杂分流、负载均衡和 PassWall 2 暂不支持。需要支持 Lua 控制器的 LuCI。不要同时运行其他自动切换程序。发现名称匹配的旧故障切换脚本时会暂停工作。
 
