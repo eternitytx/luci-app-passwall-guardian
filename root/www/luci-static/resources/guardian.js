@@ -1,0 +1,109 @@
+(() => {
+'use strict';
+const root=document.getElementById('pwg'), $=id=>document.getElementById('pg-'+id);
+let zh=(localStorage.getItem('pwg-lang')||navigator.language).startsWith('zh');
+const t=(cn,en)=>zh?cn:en;
+const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt=x=>x?new Date(x*1000).toLocaleString(zh?'zh-CN':'en-GB',{hour12:false}):'—';
+const messages={
+ disabled:['PassWall 未开启','PassWall is off'],unsupported:['请使用支持统一主节点的 PassWall 和普通节点','Use a supported unified PassWall node'],
+ conflict:['检测到其他切换服务，请勿同时运行','Another failover service detected'],port:['请检查本地 SOCKS 端口','Check local SOCKS port'],
+ empty:['请保留普通备选','Keep a regular standby'],failed:['连续检测失败','Failure confirmed'],switched:['已验证并切换','Switched and verified'],
+ recovered:['重试成功，未切换','Recovered on retry'],unknown:['响应不确定，未切换','Inconclusive response'],retained:['原线路已无连续失败','Failure no longer reproduced'],
+ noBackup:['未找到可用备选','No verified standby'],rollback:['复查失败，已还原配置并重启','Restored previous configuration and restarted'],
+ manual:['存在未完成的切换，请人工检查','Unfinished switch, manual review required'],busy:['服务忙，请重试','Busy, retry later'],
+ changed:['配置有变化，已停止切换','Configuration changed'],revision:['设置已更新，请重新载入','Settings changed, reload'],
+ targets:['请检查 HTTPS 地址和状态码','Check HTTPS targets and codes'],internal:['服务异常，请检查运行环境','Service error, check runtime'],
+ ok:['正常','OK'],fail:['失败','Failed']
+};
+const msg=k=>messages[k]?t(...messages[k]):t('参数无效 ','Invalid setting ')+esc(k);
+let tab=0,data,draft,dirty=false,busy=false,query='',limit=40;
+const card=(title,value,detail='')=>'<div class="pg-card"><small>'+esc(title)+'</small><strong>'+esc(value)+'</strong><small>'+esc(detail)+'</small></div>';
+const row=(a,b,c='')=>'<div class="pg-row"><b>'+esc(a)+'</b><span>'+esc(b)+'</span><small>'+esc(c)+'</small></div>';
+const note=s=>'<p class="pg-note">'+esc(s)+'</p>';
+const pages=()=>[t('运行概览','Overview'),t('节点排行','Nodes'),t('订阅','Feeds'),t('服务与诊断','Diagnostics'),t('切换记录','History'),t('策略设置','Settings')];
+function overview(){
+ const s=data.status,v=data.nodes.find(x=>x.id===data.active);
+ const recent=s.node===data.active&&data.now-s.at<Math.max(180,data.policy.interval*3);
+ const trend=s.trend||'',passed=trend.split('+').length-1;
+ const active=!data.policy.enabled?t('未启用','Off'):data.issue?t('不可用','Unavailable'):!recent?t('等待采样','Waiting'):(s.last||[]).every(r=>r.state==='ok')?t('在线','Online'):t('需检查','Check');
+ return '<section class="pg-hero"><small>'+active+'</small><h2>'+esc(v?.name||'—')+'</h2><div class="pg-bars">'+Array.from(trend.padStart(60,'.'),x=>'<i class="'+(x==='+'?'good':x==='-'?'bad':'')+'"></i>').join('')+'</div><small>'+t('最近 60 轮首测 · 绿为通过，橙为异常，灰为无记录','Last 60 first attempts · green passed, orange other, grey empty')+'</small></section>'+
+ '<div class="pg-grid">'+card(t('首测通过','First attempts'),passed+' / '+trend.length,fmt(s.at))+card(t('节点总数','Nodes'),data.nodes.length,t('可用核心类型','Supported core types')+' · Xray / sing-box')+card(t('切换偏好','Priority'),data.policy.priority==='region'?t('同地区优先','Region'):t('高评分优先','Score'),data.policy.auto?t('允许自动切换','Auto enabled'):t('仅监控','Monitor only'))+'</div>'+
+ note(t('上轮检测结果 · 仅验证网络响应，不代表登录或实际对话可用。','Last checks measure reachability only, not login or actual chat.'))+
+ (s.last||[]).map((x,i)=>row(s.urls?.[i]||'#'+(i+1),msg(x.state),x.ms+' ms · HTTP '+x.code)).join('');
+}
+function ranks(){
+ const list=data.nodes.filter(n=>(n.name+' '+n.provider+' '+n.region).toLowerCase().includes(query.toLowerCase())).sort((a,b)=>b.score-a.score);
+ return list.slice(0,limit).map(n=>'<div class="pg-row"><label><input type="checkbox" data-id="'+esc(n.id)+'" '+(draft.disabled[n.id]?'':'checked')+' '+(!n.supported?'disabled':'')+'> '+esc(n.name)+'</label><span>'+esc(n.region+' · '+n.provider)+(n.paid?' · '+t('高倍率','Metered'):'')+'</span><small>'+
+ (!n.supported?t('不支持','Unsupported'):n.excluded?t('已排除','Excluded'):n.id===data.active?t('当前','Active'):n.n?n.score+' / 100 · '+n.good+'/'+n.n+' · '+(n.ms??'—')+' ms':t('待采样','Pending'))+'</small></div>').join('')+
+ (list.length>limit?'<button data-more="1">'+t('显示更多','More')+'</button>':'');
+}
+function feeds(){
+ return note(t('节点数量变化自监控开启后记录。到期前 7 天在此提醒。','Node changes are tracked while enabled. Expiry alerts start 7 days ahead.'))+data.feeds.map(f=>row(f.name+' · '+f.count,(f.remaining||'—')+' · '+(f.expiry||'—')+(f.days<=7?' ⚠ '+t('即将或已经到期','Due or expired'):''),f.delta?'+'+f.delta.plus+' / −'+f.delta.minus+' · '+fmt(f.delta.at):'—')).join('');
+}
+function diagnostics(){
+ const s=data.status.services||{},sites=s.sites||[];
+ if(!s.at||s.node!==data.active)return note(t('等待当前节点完成检测','Waiting for current node checks'));
+ const failed=sites.filter(x=>x.state==='fail').length;
+ const tip=!s.dns?t('检查本地 DNS','Check DNS'):s.direct.state==='fail'?t('检查外网或直连目标','Check uplink or direct target'):failed===4?t('检查代理出口和节点','Check proxy and node'):failed?t('检查异常站点或对应线路','Check affected sites/routes'):sites.some(x=>x.state!=='ok')?t('部分响应待确认','Some responses inconclusive'):t('网站均有响应','Sites responding');
+ return note(fmt(s.at)+' · '+tip)+row(t('网关 Ping','Gateway ping'),s.gateway?'OK':'—')+row('DNS · example.com',s.dns?'OK':'—')+row('HTTPS · example.com',msg(s.direct.state),s.direct.ms+' ms')+
+ '<div class="pg-grid">'+sites.map((x,i)=>card(['ChatGPT','Claude','Gemini','GitHub'][i],msg(x.state),'HTTP '+x.code+' · '+x.ms+' ms')).join('')+'</div>'+note(t('附加检查不会触发切换。单次 Ping 失败不能证明断网。','These checks never trigger switching. ICMP may be blocked.'));
+}
+function settings(){
+ const field=(k,cn,en,type='number')=>{
+  const v=draft[k],attr=' data-key="'+k+'"';
+  const input=type==='text'?'<textarea rows="3"'+attr+'>'+esc(v)+'</textarea>':type==='select'?'<select'+attr+'><option value="region">'+t('同地区优先','Region first')+'</option><option value="score" '+(v==='score'?'selected':'')+'>'+t('高评分优先','Score first')+'</option></select>':'<input'+attr+' type="'+type+'" '+(type==='checkbox'?(v?'checked':''):'value="'+esc(v)+'"')+'>';
+  return '<label>'+t(cn,en)+input+'</label>';
+ };
+ return '<div class="pg-grid">'+field('enabled','启用监控','Monitor','checkbox')+field('auto','允许自动切换并重启 PassWall','Allow switch and PassWall restart','checkbox')+field('emergency','普通节点全部失败才启用高倍率','Metered fallback after all regular nodes fail','checkbox')+'</div>'+
+ note(t('启动后会检测下方地址及诊断页的公共站点，轮流抽测普通备选。仅在同一目标连续失败、备选验证通过后切换。重启 PassWall 会中断连接。','Monitoring contacts configured and diagnostic sites and rotates standby tests. Switching requires consecutive failures on the same target and a verified backup. A restart interrupts connections.'))+
+ '<div class="pg-grid">'+field('priority','选择偏好','Preference','select')+field('interval','轮间等待 10–1800 秒','Cycle wait 10–1800 s')+field('timeout','请求超时 2–20 秒','Timeout 2–20 s')+field('retries','连续失败 2–5 次','Failure threshold 2–5')+field('pause','重试间隔 1–10 秒','Retry delay 1–10 s')+field('cooldown','保护期 30–3600 秒','Cooldown 30–3600 s')+field('limit','高倍率门槛 1–100','Metered threshold 1–100')+'</div>'+
+ field('targets','检测目标 · 每行一个 HTTPS 地址和成功状态码，例如 https://example.com/ 200,204','HTTPS targets · URL and accepted codes per line, e.g. https://example.com/ 200,204','text')+
+ '<div class="pg-grid">'+field('regions','地区顺序 · 如 JP,SG,US','Region order · JP,SG,US','text')+field('aliases','地区别名 · 每行如 JP=东京','Aliases · JP=Tokyo per line','text')+field('exclude','排除关键词 · 每行一个','Exclude keywords · one per line','text')+field('paid','高倍率关键词 · 每行一个','Metered keywords · one per line','text')+'</div>';
+}
+function render(){
+ const s=data.status;
+ $('state').textContent=data.policy.enabled?(data.policy.auto?t('自动切换','Automatic'):t('仅监控','Monitor')):t('未启用','Off');
+ $('tabs').innerHTML=pages().map((v,i)=>'<button data-tab="'+i+'" class="'+(tab===i?'chosen':'')+'">'+v+'</button>').join('');
+ const issue=data.pending?'manual':data.issue||(s.error?'internal':'');
+ $('main').innerHTML=(issue?note(msg(issue)):'')+[overview,()=>note(t('勾选允许参与备选。每个节点保留 30 次抽测，重启清零。','Check to allow selection. Last 30 standby checks per node, reset on reboot.'))+'<input id="pg-search" placeholder="'+t('搜索地区、节点、订阅','Filter nodes')+'" value="'+esc(query)+'"><div id="pg-list">'+ranks()+'</div>',feeds,diagnostics,()=>s.events.map(e=>row(fmt(e.at),msg(e.key),data.nodes.find(v=>v.id===e.id)?.name||e.id)).join('')||note(t('暂无记录','No events yet')),settings][tab]();
+}
+function edit(){
+ dirty=true;
+ $('message').innerHTML='<button data-save="1">'+t('保存更改','Save')+'</button> <button data-reset="1">'+t('撤销','Discard')+'</button> <span id="pg-error"></span>';
+}
+async function refresh(save=false){
+ if(busy)return;
+ busy=true;
+ try{
+  const opt={cache:'no-store',credentials:'same-origin'};
+  if(save){opt.method='POST';opt.body=new URLSearchParams({token:root.dataset.token,policy:JSON.stringify(draft)});}
+  const res=await fetch(root.dataset.url+(save?'/save':'/status'),opt);
+  if(!res.ok)throw Error('HTTP '+res.status);
+  const next=await res.json();
+  if(next.error)throw Error(msg(next.error));
+  if(save){dirty=false;$('message').textContent=t('已保存','Saved');busy=false;return refresh();}
+  if(dirty)return;
+  data=next;draft=JSON.parse(JSON.stringify(data.policy));
+  if(Array.isArray(draft.disabled))draft.disabled={};
+  render();
+ }catch(e){($('error')||$('message')).textContent=e.message;}
+ finally{busy=false;}
+}
+root.addEventListener('input',e=>{
+ const b=e.target,k=b.dataset.key,id=b.dataset.id;
+ if(b.id==='pg-search'){query=b.value;limit=40;$('list').innerHTML=ranks();return;}
+ if(k)draft[k]=b.type==='checkbox'?b.checked:b.type==='number'?Number(b.value):b.value;
+ else if(id){if(b.checked)delete draft.disabled[id];else draft.disabled[id]=true;}else return;
+ edit();
+});
+root.addEventListener('click',e=>{
+ const b=e.target.closest('button');if(!b||!data)return;
+ if(b.id==='pg-lang'){zh=!zh;localStorage.setItem('pwg-lang',zh?'zh':'en');if(dirty)edit();render();}
+ if(b.dataset.tab!=null){tab=Number(b.dataset.tab);render();}
+ if(b.dataset.more){limit+=50;$('list').innerHTML=ranks();}
+ if(b.dataset.save)refresh(true);
+ if(b.dataset.reset){dirty=false;$('message').textContent='';refresh();}
+});
+refresh();setInterval(()=>{if(!dirty&&!document.hidden&&tab!==1&&tab!==5)refresh();},10000);
+})();
