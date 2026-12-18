@@ -51,6 +51,14 @@ return function(cfg,s,inv)
  if not cfg.enabled or inv.issue then return end
  local hash=A.fingerprint()
  local id=inv.active.id
+ local present={}
+ for _,v in ipairs(inv.nodes)do present[v.id]=true end
+ for key in pairs(s.samples)do if not present[key] then s.samples[key]=nil end end
+ local function diagnostics()
+  if not s.services.at or os.time()-s.services.at>=180 or s.services.node~=id then
+   s.services=A.diagnose(inv.port,cfg.timeout);s.services.node=id
+  end
+ end
  local result=A.batch(inv.port,targets,cfg.timeout)
  if s.node~=id or s.rev~=cfg.rev then s.trend="";s.returnId=nil end
  s.rev=cfg.rev;s.urls={}
@@ -70,7 +78,7 @@ return function(cfg,s,inv)
  local regular=C.order(inv.nodes,inv.active,cfg,false)
  if bad then
   event(s,"failed",id)
-  if not cfg.auto or os.time()<(s.hold or 0) or #regular==0 then return end
+  if not cfg.auto or os.time()<(s.hold or 0) or #regular==0 then return diagnostics() end
   local complete=true
   for _,v in ipairs(regular) do
    if A.fingerprint()~=hash or R.settings().rev~=cfg.rev then return event(s,"changed") end
@@ -109,8 +117,6 @@ return function(cfg,s,inv)
    else s.returnId=nil end
   end
  end
- if not s.services.at or os.time()-s.services.at>=180 or s.services.node~=id then
-  s.services=A.diagnose(inv.port,cfg.timeout);s.services.node=id
- end
+ diagnostics()
 end
 end

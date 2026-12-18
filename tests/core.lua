@@ -45,10 +45,12 @@ local function scenario(mode)
   set=function(a,b)calls[#calls+1]=b;return 'hash' end,
   restart=function()restarts[#restarts+1]=1;return true end,
   verify=function()return mode~='rollback' end,diagnose=function()return {} end}
- local s={samples={},events={},trend='',services={}}
+ local s={samples={removed={100}},events={},trend='',services={}}
  local orig=os.remove
  os.remove=function(path)assert(path=='mock.pending');pending=nil end
  dofile(base..'engine.lua')(R,A)(cfg,s,inv)
+ assert(s.samples.removed==nil)
+ if not cfg.auto then assert(s.services.node==me.id) end
  os.remove=orig
  return table.concat(calls),table.concat(tried)
 end
