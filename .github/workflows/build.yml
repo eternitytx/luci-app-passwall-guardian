@@ -17,6 +17,7 @@ jobs:
       - name: Test and package
         run: |
           node --check root/www/luci-static/resources/guardian.js
+          mkdir -p dist
           docker run --rm -v "$PWD:/src" -w /src alpine:3.23 sh -ec '
             apk add --no-cache python3 lua5.1
             for f in $(find root -name "*.lua"); do lua5.1 -e "assert(loadfile([[$f]]))"; done
