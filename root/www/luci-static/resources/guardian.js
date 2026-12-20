@@ -71,26 +71,46 @@ const eligible=n=>n.supported&&!n.excluded&&!n.paid&&n.id!==data.active;
 const known=n=>n.probe&&data.now-n.probe.at<3600&&n.probe.ms!=null;
 const pass=n=>known(n)&&n.probe.ms>=0;
 const ratio=(label,n,total,sub)=>'<div class="pg-card"><small>'+esc(label)+'</small><strong>'+percent(n,total)+'</strong><div class="pg-meter"><div style="width:'+(total?100*n/total:0)+'%"></div></div><small>'+n+' / '+total+' · '+esc(sub)+'</small></div>';
+const paths={
+ shield:'M12 2 21 6V12Q20 19 12 22Q4 19 3 12V6Z M7 12H10L12 8L14 15L16 12H18',
+ pulse:'M2 12H7L10 4L14 20L17 12H22',
+ globe:'M22 12a10 10 0 1 1-20 0a10 10 0 1 1 20 0 M2 12H22 M12 2C6 7 6 17 12 22C18 17 18 7 12 2',
+ relay:'M4 4a16 16 0 0 1 16 16 M4 10a10 10 0 0 1 10 10 M7 18a2 2 0 1 1-4 0a2 2 0 1 1 4 0',
+ policy:'M3 7H7M11 7H21M3 17H13M17 17H21 M11 7a2 2 0 1 1-4 0a2 2 0 1 1 4 0 M17 17a2 2 0 1 1-4 0a2 2 0 1 1 4 0',
+ history:'M3 5V10H8M3 10A9 9 0 1 1 4 17M12 7V12L15 14',
+ arrow:'M6 12H18M13 7L18 12L13 17'
+};
+const icon=k=>'<svg class="pg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="'+paths[k]+'"/></svg>';
+root.querySelector('.pg-top strong').insertAdjacentHTML('afterbegin',icon('shield'));
+const clock=x=>x?new Date(x*1000).toLocaleTimeString('en-GB',{hour12:false}):'—';
+const jump=(i,text)=>'<button type="button" class="pg-link" data-jump="'+i+'">'+text+icon('arrow')+'</button>';
 function regions(){
  const list=data.nodes.filter(eligible),p=data.status.progress;
  const names=zh?{TW:'台湾',US:'美国',SG:'新加坡',JP:'日本'}:{};
  const current=data.nodes.find(x=>x.id===data.active)?.region;
- return '<div class="pg-top"><b>'+t('普通备用节点','Regular standby')+' · '+list.filter(pass).length+t(' 通过 · 待测 ',' passed · pending ')+(list.length-list.filter(known).length)+'</b>'+
- (p?.left?t('正在重测，剩余 ','Retesting, remaining ')+p.left:btn('retest',t('重测备用节点','Retest standby')))+'</div><div class="pg-grid">'+
- [...new Set(list.map(n=>n.region))].sort().map(k=>{
- const pool=list.filter(n=>n.region===k);
- return ratio((names[k]||k)+(k===current?t(' · 当前地区',' · Current'):''),pool.filter(pass).length,pool.filter(known).length,t('已测 · 待测 ','Tested · Pending ')+(pool.length-pool.filter(known).length));
- }).join('')+'</div>';
+ return '<section class="pg-block"><div class="pg-top"><b>'+t('备用节点','Standby')+' <small>'+list.filter(pass).length+' / '+list.length+t(' 可用',' available')+'</small></b>'+
+ (p?.left?t('正在重测，剩余 ','Remaining ')+p.left:btn('retest',t('重新检测','Retest')))+'</div><div class="pg-regions">'+
+ [...new Set(list.map(n=>n.region))].sort((a,b)=>Number(b===current)-Number(a===current)||String(a).localeCompare(String(b))).map(k=>{
+ const pool=list.filter(n=>n.region===k),ok=pool.filter(pass).length,pending=pool.length-pool.filter(known).length;
+ return '<div><div class="pg-top"><b>'+esc(names[k]||k||'—')+(k===current?' <small>'+t('当前','Current')+'</small>':'')+'</b><span>'+ok+' / '+pool.length+'</span></div><div class="pg-meter"><div style="width:'+100*ok/pool.length+'%"></div></div><small>'+percent(ok,pool.length)+t(' 可用',' available')+(pending?' · '+pending+t(' 待测',' pending'):'')+'</small></div>';
+ }).join('')+'</div></section>';
 }
 function today(){
  const d=data.status.day;
  if(!d)return '';
- return '<div class="pg-grid">'+card(t('最近一次检测耗时','Last first attempt'),d.ms==null?'—':d.ms+' ms',t('首次检测中最慢的请求','Slowest concurrent request'))+
- card(t('今日首次检测通过率','First attempts today'),percent(d.good,d.total),d.good+' / '+d.total)+
- card(t('重试后恢复','Recovered on retry'),d.recovered,t('次 · 无需切换','No switch needed'))+
- card(t('今日切换','Switches today'),d.switches,t('自动 ','Auto ')+d.automatic+t(' · 手动 ',' · Manual ')+(d.switches-d.automatic))+'</div>'+
- '<div class="pg-grid">'+Object.entries(d.targets||{}).map(([url,x])=>card(url.split('/')[2],x.id===data.active?msg(x.state):'—',fmt(x.at)+' · HTTP '+x.code)).join('')+'</div>'+
- note(t('按路由器日期统计，重启清零。统计开始于 ','Router day, cleared on reboot. Since ')+fmt(d.start)+t(' · 路由器日期 ',' · Router date ')+d.date+(data.status.hold>data.now?t(' · 切换保护剩余 ',' · Cooldown ')+(data.status.hold-data.now)+' s':''));
+ return '<div class="pg-kpis">'+card(t('首次检测耗时','Initial check'),d.ms==null?'—':d.ms+' ms',t('本轮最慢请求','Slowest request'))+
+ card(t('今日首次通过率','First pass today'),percent(d.good,d.total),d.good+' / '+d.total)+
+ card(t('重试恢复','Recovered'),d.recovered,t('无需切换','No switch needed'))+
+ card(t('今日切换','Switches today'),d.switches,t('自动 ','Auto ')+d.automatic+t(' · 手动 ',' · Manual ')+(d.switches-d.automatic))+'</div>';
+}
+function targets(){
+ const s=data.status,targets=Object.entries(s.day?.targets||{});
+ return '<section class="pg-block pg-targets"><div class="pg-top"><b>'+t('站点响应','Reachability')+'</b><small>'+t('最近检测','Latest')+'</small></div>'+
+ (targets.map(([url,x])=>{
+ const host=url.split('/')[2]||url,valid=x.id===data.active&&data.policy.enabled&&data.now-x.at<=Math.max(180,3*data.policy.interval,2*data.policy.api);
+ const name=({'chatgpt.com':'ChatGPT','openai.com':'OpenAI','api.openai.com':'OpenAI API'})[host]||host;
+ return '<div class="pg-target"><div><b>'+esc(name)+'</b><small>'+esc(valid?clock(x.at)+' · HTTP '+x.code:host)+'</small></div><span class="pg-signal '+(valid?(x.state==='ok'?'up':'warn'):'')+'">'+(valid?msg(x.state):'—')+'</span></div>';
+ }).join('')||note(t('等待首次检测','Waiting for checks')))+jump(2,t('中转订阅','Subscription relay')+' · '+data.nodes.filter(n=>n.selectedName).length)+'</section>';
 }
 function analysis(){
  const d=data.status.day,c=data.policy;
@@ -113,7 +133,7 @@ function performance(){
 }
 function logbook(){
  return note(t('最近 80 条事件。首测失败后会重试，只有明确标注切换成功才计入切换次数。','Last 80 events. Only verified changes count as switches.'))+
- (data.status.events.map(e=>row(fmt(e.at),msg(e.key)+(e.tries?' · '+t('重试 ','Retries ')+e.tries:''),[e.sites?.join(', '),e.from?(e.old||nodeName(e.from))+' → '+(e.new||nodeName(e.id))+' · '+e.elapsed+' s':nodeName(e.id)].filter(Boolean).join(' · '))).join('')||note('—'));
+ (data.status.events.map(e=>'<div class="pg-event '+(['switched','manualSwitch','recovered','returned'].includes(e.key)?'up':['failed','rollback','noBackup'].includes(e.key)?'warn':'')+'">'+row(fmt(e.at),msg(e.key)+(e.tries?' · '+t('重试 ','Retries ')+e.tries:''),[e.sites?.join(', '),e.from?(e.old||nodeName(e.from))+' → '+(e.new||nodeName(e.id))+' · '+e.elapsed+' s':nodeName(e.id)].filter(Boolean).join(' · '))+'</div>').join('')||note('—'));
 }
 function trace(key){
  const str=data.status.services.trends?.[key]||'';
@@ -135,13 +155,20 @@ async function action(b){
 
 function overview(){
  const s=data.status,v=data.nodes.find(x=>x.id===data.active);
- const recent=s.node===data.active&&data.now-s.at<Math.max(180,data.policy.interval*3);
- const trend=s.trend||'';
+ const recent=s.node===data.active&&s.last?.length&&data.now-s.at<Math.max(180,data.policy.interval*3);
+ const trend=s.trend||'',passed=trend.split('+').length-1;
  const active=!data.policy.enabled?t('未启用','Off'):data.issue?t('不可用','Unavailable'):!recent?t('等待采样','Waiting'):(s.last||[]).every(r=>r.state==='ok')?t('在线','Online'):t('需检查','Check');
- return '<section class="pg-hero"><small>'+active+' · '+esc(v?.provider||'—')+' · '+priority()+' · '+esc(fmt(s.at))+'</small><h2>'+esc(v?.name||'—')+'</h2><div class="pg-bars">'+Array.from(trend.padStart(60,'.'),x=>'<i class="'+(x==='+'?'good':x==='-'?'bad':'')+'"></i>').join('')+'</div><small>'+t('最近 60 轮首测 · 绿为通过，橙为异常，灰为无记录','Last 60 first attempts · green passed, orange other, grey empty')+'</small></section>'+
- today()+regions()+
+ const online=recent&&data.policy.enabled&&!data.issue&&s.last?.length&&s.last.every(r=>r.state==='ok');
+ const d=s.day;
+ const score=v?.n?Math.min(100,Math.max(0,Number(v.score))):null;
+ return (s.hold>data.now?note(t('切换保护剩余 ','Cooldown ')+(s.hold-data.now)+' s'):'')+'<div class="pg-overview"><section class="pg-block pg-line"><div class="pg-top"><span class="pg-signal '+(online?'up':data.policy.enabled?'warn':'')+'">'+active+'</span><small>'+t('上次检测 ','Checked ')+clock(s.at)+'</small></div>'+
+ '<div class="pg-route"><div><div class="pg-title">'+esc(v?.name||'—')+'</div><span>'+esc([v?.provider,v?.region,priority()].filter(Boolean).join(' · '))+'</span></div>'+
+ '<div class="pg-ring" style="--value:'+(score??0)+'%"><div><b>'+(score??'—')+'</b><small>'+t('评分','Score')+'</small></div></div></div>'+
+ '<div class="pg-top"><small>'+t('最近 60 轮首次检测','Last 60 first checks')+'</small><small>'+passed+' / '+trend.length+t(' 通过',' passed')+'</small></div>'+
+ '<div class="pg-bars">'+Array.from(trend.padStart(60,'.'),x=>'<i title="'+(x==='+'?t('通过','Passed'):x==='-'?t('异常','Failed'):t('未采样','No sample'))+'" class="'+(x==='+'?'good':x==='-'?'bad':'')+'"></i>').join('')+'</div>'+
+ today()+'</section>'+targets()+'</div>'+regions()+
  fold('diagnostics',t('网站与网络诊断','Sites and network'),diagnostics())+
- fold('checks',t('最近一轮检测详情','Latest checks'),note(t('仅验证网络响应，不代表登录或实际对话可用。','Checks measure reachability, not login or chat.'))+
+ fold('checks',t('最近一轮检测详情','Latest checks'),(d?note(t('路由器今日统计从 ','Router day since ')+fmt(d.start)+t(' 开始，重启清零。',' · cleared on reboot.')):'')+note(t('仅验证网络响应，不代表登录或实际对话可用。','Checks measure reachability, not login or chat.'))+
  (s.last||[]).map((x,i)=>row(s.urls?.[i]||'#'+(i+1),msg(x.state),x.ms+' ms · HTTP '+x.code)).join(''));
 }
 function ranks(){
@@ -149,7 +176,7 @@ function ranks(){
  const pages=Math.max(1,Math.ceil(list.length/12));
  page=Math.min(pages,Math.max(page,1));
  const pager='<div class="pg-top"><span>'+list.length+t(' 条 · ',' nodes · ')+page+' / '+pages+'</span><div><button data-step="-1" '+(page===1?'disabled':'')+'>'+t('上一页','Previous')+'</button> <button data-step="1" '+(page===pages?'disabled':'')+'>'+t('下一页','Next')+'</button></div></div>';
- return pager+note(t('评分取最近 30 次样本，通过率占 80%，成功平均耗时占 20%。少于 3 次仅供参考。','Last 30 samples. 80% smoothed availability, 20% latency. Below 3 samples is provisional.'))+list.slice((page-1)*12,page*12).map(n=>'<div class="pg-row"><label><input type="checkbox" data-id="'+esc(n.id)+'" '+(draft.disabled[n.id]?'':'checked')+' '+(!n.supported?'disabled':'')+'> '+esc((managePool?n.label:n.selectedName)||n.name)+'</label><span>'+esc(n.region)+(n.paid?' · '+t('高倍率','Metered'):'')+'</span><small>'+
+ return (list.length?'':note(t('没有符合条件的节点','No matches')))+pager+note(t('最近 30 次检测 · 通过率占 80%，耗时占 20%。少于 3 次仅供参考。','Last 30 samples. 80% smoothed availability, 20% latency. Below 3 samples is provisional.'))+list.slice((page-1)*12,page*12).map(n=>'<div class="pg-row"><label><input type="checkbox" data-id="'+esc(n.id)+'" '+(draft.disabled[n.id]?'':'checked')+' '+(!n.supported?'disabled':'')+'> '+esc(((managePool?n.label:n.selectedName)||'').match(/^\d+ /)?.[0]||'')+esc(n.name)+'<small>'+esc(n.provider||t('本地','Local'))+'</small></label><span><b class="pg-rating">'+(n.n?esc(n.score):'—')+'</b> '+esc(n.region)+(n.paid?' · '+t('高倍率','Metered'):'')+'</span><small>'+
  (!n.supported?t('不支持','Unsupported'):n.excluded?t('已排除','Excluded'):(n.id===data.active?t('当前 · ','Active · '):'')+(n.n?n.good+'/'+n.n+' · '+(n.ms??'—')+' ms':t('待采样','Pending')))+(n.probe?' · '+esc(fmt(n.probe.at))+' · '+(known(n)?pass(n)?'✓':'×':'—'):'')+
  (eligible(n)&&data.policy.auto&&data.policy.enabled?btn('switch',t('验证并切换','Verify & switch'),n.id):'')+'</small></div>').join('')+pager;
 }
@@ -176,12 +203,12 @@ function settings(){
   const input=type==='text'?'<textarea rows="3"'+attr+'>'+esc(v)+'</textarea>':type==='select'?'<select'+attr+'><option value="region">'+t('同地区优先','Region first')+'</option><option value="score" '+(v==='score'?'selected':'')+'>'+t('高评分优先','Score first')+'</option><option value="health" '+(v==='health'?'selected':'')+'>'+t('不参考评分','Ignore scores')+'</option></select>':'<input'+attr+' type="'+type+'" '+(type==='checkbox'?(v?'checked':''):'value="'+esc(v)+'"')+'>';
   return '<label>'+t(cn,en)+input+'</label>';
  };
- return '<div class="pg-grid">'+field('enabled','启用监控','Monitor','checkbox')+field('auto','允许自动切换并重启 PassWall','Allow switch and PassWall restart','checkbox')+field('emergency','普通节点全部失败才启用高倍率','Metered fallback after all regular nodes fail','checkbox')+'</div>'+
+ return '<div class="pg-heading">'+t('自动保障','Protection')+'</div><div class="pg-grid pg-switches">'+field('enabled','启用监控','Monitor','checkbox')+field('auto','允许自动切换并重启 PassWall','Allow switch and PassWall restart','checkbox')+field('emergency','普通节点全部失败才启用高倍率','Metered fallback after all regular nodes fail','checkbox')+'</div>'+
  note(t('启动后会检测下方地址及概览中的诊断站点，轮流抽测普通备选。仅在同一目标连续失败、备选验证通过后切换。重启 PassWall 会中断连接。','Monitoring contacts configured and diagnostic sites and rotates standby tests. Switching requires consecutive failures on the same target and a verified backup. A restart interrupts connections.'))+
- '<div class="pg-grid">'+field('priority','选择偏好','Preference','select')+field('interval','轮间等待 5–1800 秒','Cycle wait 5–1800 s')+field('timeout','首测超时 2–20 秒','Initial timeout 2–20 s')+field('retry','复查超时 2–20 秒，0 跟随首测','Retry timeout 2–20 s, 0 inherits')+field('api','OpenAI API 检查间隔 15–3600 秒，0 关闭','OpenAI API interval 15–3600 s, 0 off')+field('retries','连续失败 2–5 次','Failure threshold 2–5')+field('pause','重试间隔 1–10 秒','Retry delay 1–10 s')+field('cooldown','保护期 10–3600 秒','Cooldown 10–3600 s')+field('limit','高倍率门槛 1–100','Metered threshold 1–100')+'</div>'+
+ '<div class="pg-heading">'+t('检测与切换','Checks and failover')+'</div><div class="pg-grid pg-options">'+field('priority','选择偏好','Preference','select')+field('interval','轮间等待 5–1800 秒','Cycle wait 5–1800 s')+field('timeout','首测超时 2–20 秒','Initial timeout 2–20 s')+field('retry','复查超时 2–20 秒，0 跟随首测','Retry timeout 2–20 s, 0 inherits')+field('api','OpenAI API 检查间隔 15–3600 秒，0 关闭','OpenAI API interval 15–3600 s, 0 off')+field('retries','连续失败 2–5 次','Failure threshold 2–5')+field('pause','重试间隔 1–10 秒','Retry delay 1–10 s')+field('cooldown','保护期 10–3600 秒','Cooldown 10–3600 s')+field('limit','高倍率门槛 1–100','Metered threshold 1–100')+'</div>'+
  note(t('API 检查只验证主机响应，200 或 404 通过。启用后，备用节点需同时通过 API 检查。复查仅重试失败目标，三次及以上时最后一次沿用首测超时。普通节点每批最多验证 3 个。','API reachability accepts 200 or 404 and applies to standby tests. Only failed targets retry. At 3+ attempts the final timeout follows the initial one. Up to 3 regular candidates per batch.'))+
  field('targets','检测目标 · 每行一个 HTTPS 地址和成功状态码，例如 https://example.com/ 200,204','HTTPS targets · URL and accepted codes per line, e.g. https://example.com/ 200,204','text')+
- orderUI()+'<div class="pg-grid">'+field('regions','地区顺序 · 如 JP,SG,US','Region order · JP,SG,US','text')+field('allowedRegions','参与切换的地区 · 留空不限，如 TW,US,JP,SG','Eligible regions · blank for any, e.g. TW,US,JP,SG','text')+field('aliases','地区别名 · 每行如 JP=东京','Aliases · JP=Tokyo per line','text')+field('exclude','排除关键词 · 每行一个','Exclude keywords · one per line','text')+field('paid','高倍率关键词 · 每行一个','Metered keywords · one per line','text')+'</div>';
+ '<div class="pg-heading">'+t('地区与节点','Region and node rules')+'</div>'+orderUI()+'<div class="pg-grid">'+field('regions','地区顺序 · 如 JP,SG,US','Region order · JP,SG,US','text')+field('allowedRegions','参与切换的地区 · 留空不限，如 TW,US,JP,SG','Eligible regions · blank for any, e.g. TW,US,JP,SG','text')+field('aliases','地区别名 · 每行如 JP=东京','Aliases · JP=Tokyo per line','text')+field('exclude','排除关键词 · 每行一个','Exclude keywords · one per line','text')+field('paid','高倍率关键词 · 每行一个','Metered keywords · one per line','text')+'</div>';
 }
 function feed(){
  return '<div id="pg-feed">'+t('正在加载精选节点…','Loading selection…')+'</div>';
@@ -217,9 +244,9 @@ async function updateFeed(action='view'){
   box.innerHTML='<section class="pg-relay">'+
    (!f.endpoint?note(t('尚未配置 HTTPS 订阅入口。','Configure an HTTPS endpoint first.')):
     '<div class="pg-top"><b>'+t('中转订阅','Subscription relay')+' · '+(f.enabled?t('已启用','Enabled'):t('未启用','Disabled'))+'</b><div>'+
-     (f.enabled?btn(f.key?'view':'show',f.key?t('隐藏','Hide'):t('查看与复制链接','Show and copy URLs'))+' '+btn('rotate',t('更换密钥','Rotate key'))+' '+btn('revoke',t('停用链接','Revoke')):btn('rotate',t('生成链接','Create URLs')))+'</div></div>'+
+     (f.enabled?btn(f.key?'view':'show',f.key?t('隐藏','Hide'):t('查看与复制链接','Show and copy URLs')):btn('rotate',t('生成链接','Create URLs')))+'</div></div>'+
      (f.key?note(t('链接持有人可以获取节点凭据。请勿公开或提交给在线转换工具。','URLs grant access to credentials. Keep private.')):'')+
-     '<div id="pg-urls"></div><small>Shadowrocket · Clash / Mihomo · '+esc(f.endpoint)+'</small>')+
+     '<div id="pg-urls"></div><small>Shadowrocket · Clash / Mihomo · '+esc(f.endpoint)+'</small>'+(f.enabled?fold('keys',t('密钥管理','Key management'),btn('rotate',t('更换密钥','Rotate key'))+' '+btn('revoke',t('停用链接','Revoke'))):''))+
    '</section><div class="pg-top"><b>'+t('节点筛选','Node filters')+'</b><small role="status" id="pg-saved">'+(action==='save'?t('已保存','Saved'):'')+'</small></div>'+
    '<label><span><input type="checkbox" id="pg-all" '+(f.all?'checked':'')+'> '+t('订阅全部节点，按评分排序','Subscribe to all nodes by score')+'</span></label>'+
    '<div id="pg-filters" '+(f.all?'hidden':'')+'><div class="pg-grid">'+field('score',t('最低评分','Minimum score'),100)+field('minimum',t('最少检测次数','Minimum samples'),30)+field('count',t('最多节点数','Node limit'),50)+'</div></div>'+
@@ -250,9 +277,11 @@ async function updateFeed(action='view'){
  finally{delete box.dataset.pending}
 }
 function render(){
+ root.dataset.page=routes[tab];
+ $('lang').textContent=zh?'EN':'中文';
  const s=data.status;
  $('state').textContent=data.policy.enabled?(data.policy.auto?t('自动切换','Automatic'):t('仅监控','Monitor')):t('未启用','Off');
- $('tabs').innerHTML=pages().map((v,i)=>'<button data-guardian-tab="'+i+'" class="'+(tab===i?'chosen':'')+'">'+v+'</button>').join('');
+ $('tabs').innerHTML=pages().map((v,i)=>'<button data-guardian-tab="'+i+'" aria-pressed="'+(tab===i)+'" class="'+(tab===i?'chosen':'')+'">'+icon(['pulse','globe','relay','policy','history'][i])+v+'</button>').join('');
  const issue=data.pending?'manual':data.issue||(s.error?'internal':'');
  const expanded=[...root.querySelectorAll('details[open]')].map(d=>d.id);
  const pool=()=>fold('sources',t('上游订阅与通过率','Providers and pass rates')+' · '+data.feeds.length,feeds()+performance())+
@@ -304,6 +333,11 @@ root.addEventListener('input',e=>{
 });
 root.addEventListener('click',e=>{
  const b=e.target.closest('button');if(!b||!data)return;
+ if(b.dataset.jump){
+  $('tabs').querySelector('[data-guardian-tab="'+b.dataset.jump+'"]').click();
+  $('tabs').scrollIntoView({block:'nearest'});
+  return;
+ }
  if(b.dataset.guardianTab===String(tab))return;
  if(b.id==='pg-lang'||b.dataset.guardianTab!=null){
   if($('feed')?.dataset.pending)return;

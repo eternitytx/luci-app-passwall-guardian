@@ -3,7 +3,7 @@ import gzip, hashlib, io, os, pathlib, subprocess, sys, tarfile
 from pathlib import Path
 os.chdir(Path(__file__).resolve().parents[1])
 name='luci-app-passwall-guardian'
-version='0.3.0-r1'
+version='0.4.0-r1'
 deps='luci-base luci-compat lua libuci-lua luci-lib-nixio luci-lib-jsonc curl ca-bundle coreutils-timeout'
 description='Endpoint monitoring and opt-in verified failover for PassWall'
 dist=Path('dist')
