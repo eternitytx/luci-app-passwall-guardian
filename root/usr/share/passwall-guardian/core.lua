@@ -6,6 +6,13 @@ local defaults={enabled=false,auto=false,emergency=false,interval=60,timeout=6,
  regions="",exclude="",paid="",aliases="",disabled={}}
 M.defaults=defaults
 
+-- PassWall starts asynchronously. Bound the grace period by router uptime,
+-- so restarting Guardian cannot hide an outage on a running router.
+function M.waitForBoot(uptime,delay,ready)
+ if ready or not uptime or uptime<0 then return false end
+ return uptime<math.min(300,math.max(0,tonumber(delay) or 1)+45)
+end
+
 local function lines(s)
  local t={}
  for l in s:gmatch("[^\r\n]+") do

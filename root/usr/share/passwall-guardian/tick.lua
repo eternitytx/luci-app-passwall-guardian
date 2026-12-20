@@ -5,6 +5,15 @@ if not lock then return end
 local cfg=R.settings()
 if not cfg.enabled then return end
 local state=assert(R.state())
+if not state.at and not R.load(R.config..".pending") then
+ local uptime=tonumber(R.read("/proc/uptime"):match("^%S+"))
+ local delay=require'uci'.cursor():get("passwall","@global_delay[0]","start_delay")
+ if R.core.waitForBoot(uptime,delay,require'nixio.fs'.access("/var/lock/passwall_ready.lock")) then
+  lock:close()
+  print(2)
+  return
+ end
+end
 local inv=R.inventory(cfg,state)
 local A=dofile(R.base.."/adapter.lua")(R)
 A.sleep=function(t) require'nixio'.nanosleep(t,0) end

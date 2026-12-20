@@ -1,5 +1,11 @@
 local base=arg[1] or 'root/usr/share/passwall-guardian/'
 local C=dofile(base..'core.lua')
+assert(C.waitForBoot(30,"60",false))
+assert(C.waitForBoot(70,"60",false))
+assert(not C.waitForBoot(70,"60",true))
+assert(not C.waitForBoot(105,"60",false))
+assert(not C.waitForBoot(301,"9999",false))
+assert(not C.waitForBoot(nil,"60",false))
 assert(C.validate({}))
 assert(not C.validate({interval=-1}))
 for _,url in ipairs({"http://example.com","https://example.com/?token=1","https://bad.org;id","https://x.com/a'","https://x.com/ 000","https://x.com/ 200,","https://127.0.0.1"}) do
