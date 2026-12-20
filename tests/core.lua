@@ -56,6 +56,8 @@ local function scenario(mode)
  os.remove=function(path)assert(path=='mock.pending');pending=nil end
  dofile(base..'engine.lua')(R,A)(cfg,s,inv)
  assert(s.samples.removed==nil)
+ assert(#s.history[me.id]==1 and s.history[me.id][1][3]==1)
+ for id,list in pairs(s.history) do assert(list[1][2]>=0 and list[1][2]<=100) end
  if not cfg.auto then assert(s.services.node==me.id) end
  os.remove=orig
  return table.concat(calls),table.concat(tried)

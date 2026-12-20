@@ -30,12 +30,22 @@ local function change(cfg,s,inv,dst,hash,targets)
  else rollback(s,p) end
  lock:close()
 end
+-- Keep the actual rolling rating at each observation, not estimated past scores.
+local function recordScore(state,id,list,main)
+ local v={}
+ C.rate(v,list)
+ local history=state.history[id] or {}
+ history[#history+1]={os.time(),v.score,main and 1 or 0}
+ if #history>30 then table.remove(history,1) end
+ state.history[id]=history
+end
 local function sample(cfg,state,v,targets)
  local ms=A.candidate(v,targets,cfg.timeout)
  state.checked[v.id]=ms and ms>=0 and os.time() or nil
  if ms~=nil then
   local list=state.samples[v.id] or {}
   C.sample(list,ms);state.samples[v.id]=list
+  recordScore(state,v.id,list,false)
  end
  return ms
 end
@@ -54,15 +64,17 @@ return function(cfg,s,inv)
  local id=inv.active.id
  -- Keep main-line samples separate from standby rankings.
  if s.sampleTargets~=cfg.targets then
-  s.checked={};s.mainSamples={};s.sampleTargets=cfg.targets
+  s.checked={};s.mainSamples={};s.history={};s.sampleTargets=cfg.targets
  end
  if s.node~=id then
   if s.node then s.checked[s.node]=nil end
   s.mainSamples={}
  end
+ s.history=s.history or {}
  local present={}
  for _,v in ipairs(inv.nodes)do present[v.id]=true end
  for key in pairs(s.samples)do if not present[key] then s.samples[key]=nil end end
+ for key in pairs(s.history)do if not present[key] then s.history[key]=nil end end
  for key in pairs(s.checked)do if not present[key] then s.checked[key]=nil end end
  local function diagnostics()
   if not s.services.at or os.time()-s.services.at>=180 or s.services.node~=id then
@@ -91,6 +103,7 @@ return function(cfg,s,inv)
   for _,x in ipairs(s.last) do ms=math.max(ms,x.ms or 0) end
  end
  C.sample(s.mainSamples,ms)
+ recordScore(s,id,s.mainSamples,true)
  s.checked[id]=ms>=0 and os.time() or nil
  local regular=C.order(inv.nodes,inv.active,cfg,false)
  if bad then
