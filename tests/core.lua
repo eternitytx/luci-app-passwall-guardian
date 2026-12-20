@@ -35,7 +35,7 @@ assert(#list==30 and list[1]==11)
 local function scenario(mode)
  local calls,restarts,tried,probes={},{},{},0
  local pending
- local R={config='mock',core=C,settings=function()return cfg end,load=function()return pending end,
+ local R={base=base,config='mock',core=C,settings=function()return cfg end,load=function()return pending end,
   write=function(_,p) pending=p end,lock=function()return {close=function()end} end}
  local A={fingerprint=function()return 'hash'end,sleep=function()end,
   batch=function()
@@ -71,3 +71,75 @@ local changed,checked=scenario("incomplete")
 assert(changed=="" and checked=="cb")
 cfg.auto=false;assert(scenario("fail")=="")
 print("Policy, ordering, recovery, metering and rollback tests passed")
+
+-- Personal dashboard and independent API cadence, with no network or UCI.
+local D=dofile(base..'analysis.lua')
+assert(C.validate({api=60,retry=8,cooldown=10,interval=5,timeout=4,priority='health'}))
+assert(not C.validate({api=10}))
+assert(not C.validate({retry=1}))
+assert(not C.validate({cooldown=9}))
+local state={events={},services={},samples={}}
+local settings=C.validate({auto=true,enabled=true,api=60,timeout=5,retry=8,cooldown=10})
+settings.rev=7
+local changedTo,batches,mode=nil,{},'retry'
+local R={config='mock',base=base,core=C,settings=function()return settings end,
+ lock=function()return {close=function()end}end,load=function()end,write=function()end}
+local adapter={fingerprint=function()return 'revision'end,sleep=function()end,diagnose=function()return {at=os.time(),sites={{state='ok'}}}end,
+ batch=function(_,targets,limit)
+  batches[#batches+1]={n=#targets,limit=limit}
+  local a={}
+  for i,target in ipairs(targets)do
+   local api=target.url:find('api.openai.com',1,true)
+   if api then assert(target.codes[404]) end
+   local fail=(api and mode=='retry' and #batches==1) or mode=='down'
+   a[i]={ms=100*i,code=fail and 0 or 200,state=fail and 'fail' or 'ok'}
+  end
+  return a
+ end,
+ wave=function(list,targets)
+  assert(#list<=3 and #targets==3)
+  local values={}
+  for i=1,#list do values[i]=mode=='reject' and -1 or 100 end
+  return values
+ end,
+ set=function(_,to)changedTo=to;return 'revision'end,restart=function()return true end,verify=function()return true end}
+local tick=dofile(base..'engine.lua')(R,adapter)
+tick(settings,state,inv)
+assert(batches[1].n==3 and batches[2].n==1 and batches[2].limit==8)
+local d=state.day
+assert(d.total==1 and d.failed==1 and d.recovered==1 and d.switches==0 and d.ms==300)
+assert(#d.history[1].steps==2 and d.history[1].reason=='recovered')
+assert(d.targets['https://api.openai.com/robots.txt'].good==0)
+tick(settings,state,inv,{action='retest'})
+assert(batches[3].n==2 and state.progress.left==0 and d.good==1)
+assert(d.providers['—'].n==3 and d.providers['—'].good==3)
+local job={action='switch',active='a',rev=7,hash='revision',at=os.time(),id='d'}
+tick(settings,state,inv,job)
+assert(not changedTo and state.events[1].key=='rejected')
+job.id='b';job.rev=6
+tick(settings,state,inv,job)
+assert(not changedTo and state.events[1].key=='changed')
+job.rev=7;mode='reject'
+tick(settings,state,inv,job)
+assert(not changedTo and state.events[1].key=='rejected')
+mode='pass'
+local remove=os.remove
+os.remove=function(f)assert(f=='mock.pending')end
+tick(settings,state,inv,job)
+os.remove=remove
+assert(changedTo=='b' and d.switches==1 and d.automatic==0 and state.events[1].from=='a')
+mode='down';changedTo=nil
+tick(settings,state,inv)
+assert(not changedTo and d.confirmed==1 and d.history[1].reason=='cooling')
+assert(batches[#batches].limit==5)
+state.day.date='past'
+assert(D.day(state).total==0 and #state.events>0)
+print('Daily metrics, API retry, retest, manual safeguards and cooldown passed')
+local filtered=C.validate({allowedRegions='TW,JP,US,SG'})
+local function parse(label)
+ return C.node({['.name']='x',remarks=label},filtered)
+end
+assert(parse('荷兰').excluded and not parse('新加坡').excluded)
+assert(parse('台湾 x５．０').paid and not parse('美国 0.5x').paid)
+assert(parse('日本 剩余流量').excluded)
+assert(not C.validate({allowedRegions='US,US'}))

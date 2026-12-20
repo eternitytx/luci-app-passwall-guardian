@@ -26,3 +26,15 @@
 #pwg input[type=checkbox]:checked{background-color:#4056ca}
 #pwg small{font-size:12px;opacity:.83}
 @container(max-width:650px){#pwg .pg-row{grid-template-columns:1fr;gap:5px}#pwg .pg-bars{gap:1px}#pwg .pg-hero{padding:14px}#pg-tabs button{padding:6px}}
+#pwg .pg-meter{background:#8699b838;border-radius:10px;overflow:hidden}
+#pwg .pg-meter div{height:6px;background:var(--em-green,#0fa187);border-radius:10px}
+#pwg .pg-chart{display:grid;grid-template-columns:repeat(60,minmax(0,1fr));gap:2px;height:125px;align-items:end;margin:16px 0}
+#pwg .pg-trace{gap:1px;grid-template-columns:repeat(60,minmax(0,1fr));margin:5px 0 10px}
+#pwg .pg-trace i{height:10px}
+#pwg :is(.pg-chart,.pg-trace) i:not([class]),#pwg :is(.pg-chart,.pg-trace) i[class=""]{background:#8794ad42}
+#pwg .down{background:#e86f69}
+#pwg .pg-card+.pg-card{margin-top:0}
+#pwg #pg-main>.pg-card{margin:10px 0}
+#pwg .pg-site{width:26px;height:26px;object-fit:contain;background:white;padding:3px;border-radius:7px}
+#pwg .pg-grid>*{min-width:0}
+#pwg .pg-row button{margin:5px;font-size:12px}

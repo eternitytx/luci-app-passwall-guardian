@@ -1,5 +1,5 @@
 #!/bin/sh
 [ -z "$IPKG_INSTROOT" ] || exit 0
-rm -f /tmp/luci-indexcache /tmp/luci-modulecache/*passwall_guardian*
+rm -f /tmp/luci-indexcache /tmp/luci-indexcache.*.json /tmp/luci-modulecache/*passwall_guardian*
 /etc/init.d/passwall-guardian enable
 /etc/init.d/passwall-guardian restart

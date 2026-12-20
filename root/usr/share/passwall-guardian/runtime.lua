@@ -53,10 +53,31 @@ function M.inventory(cfg,state)
   local v=C.node(o,cfg)
   if v then
    C.rate(v,state.samples[v.id] or {})
+   local obs=(state.observed or {})[v.id]
+   if obs then
+    v.probe=obs
+    if os.time()-obs.at<3600 and obs.ms then v.recent=obs.ms>=0 and "ok" or "fail" end
+   end
    if id==v.id then inv.active=v end
    inv.nodes[#inv.nodes+1]=v
   end
  end)
+ -- Never return raw log lines or subscription URLs.
+ local reports={}
+ local log=io.open("/tmp/log/passwall.log","r")
+ if log then
+  log:seek("set",math.max(0,(log:seek("end") or 0)-65536))
+  for line in log:lines()do
+   local name,count=line:match("成功解析【(.-)】节点数量：(%d+)")
+   local same=line:match("订阅:【(.-)】没有变化")
+   local failed=line:match("【(.-)】订阅失败")
+   if name or same or failed then
+    reports[name or same or failed]={time=line:match("(%d%d%d%d%-%d%d%-%d%d %d%d:%d%d:%d%d)"),
+     status=name and "parsed" or same and "unchanged" or "feedFailed",count=tonumber(count)}
+   end
+  end
+  log:close()
+ end
  c:foreach("passwall","subscribe_list",function(o)
   local expiry=o.expired_date or ""
   local y,m,d=expiry:match("^(%d%d%d%d)%D(%d%d?)%D(%d%d?)")
@@ -74,7 +95,7 @@ function M.inventory(cfg,state)
   end
   local delta=(plus+minus>0) and {plus=plus,minus=minus,at=os.time()} or (prev and prev.delta)
   state.feeds[o[".name"]]={ids=ids,delta=delta}
-  inv.feeds[#inv.feeds+1]={name=o.remark or "",expiry=expiry,days=days,remaining=o.rem_traffic or "",count=count,delta=delta}
+  inv.feeds[#inv.feeds+1]={name=o.remark or "",report=reports[o.remark],expiry=expiry,days=days,remaining=o.rem_traffic or "",count=count,delta=delta}
  end)
  if get('enabled')~='1' then inv.issue='disabled'
  elseif not inv.active or not inv.active.supported then inv.issue='unsupported'
@@ -89,10 +110,11 @@ end
 function M.snapshot()
  local cfg=M.settings()
  local state=M.state()
+ dofile(M.base.."/analysis.lua").day(state)
  local inv=M.inventory(cfg,state)
  local Mfeed=dofile(M.base.."/selection.lua")
  Mfeed.pick(M,Mfeed.options(M),inv,state,cfg)
- state.samples=nil;state.feeds=nil;state.history=nil
+ state.samples=nil;state.feeds=nil;state.history=nil;state.observed=nil;state.queue=nil
  return {policy=cfg,status=state,nodes=inv.nodes,feeds=inv.feeds,active=inv.active and inv.active.id,
   issue=inv.issue,now=os.time(),pending=not not fs.access(M.config..".pending")}
 end

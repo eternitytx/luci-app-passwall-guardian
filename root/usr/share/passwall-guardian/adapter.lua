@@ -21,7 +21,7 @@ end
 function M.batch(port,targets,timeout)
  local jobs,res={},{}
  for i,t in ipairs(targets)do
-  local path=R.run.."/result"..i
+  local path=R.run.."/result"..n.getpid().."."..i
   os.remove(path)
   io.stdout:flush();local p=n.fork()
   if p==0 then R.write(path,probe(port,t,timeout));os.exit(0) end
@@ -41,10 +41,15 @@ function M.diagnose(port,timeout)
  end
  local services=M.batch(port,targets,timeout)
  local gw=out("ip -4 route show default"):match("default via (%d+%.%d+%.%d+%.%d+)")
- local ping=gw and os.execute("ping -c 1 -W 2 "..gw.." >/dev/null 2>&1")==0
+ local function ping(ip)
+  return ip and tonumber(out("ping -c 1 -W 2 "..ip):match("time[=<]([%d%.]+)")) or nil
+ end
+ local gateway,ip=ping(gw),ping("223.5.5.5")
+ local localdns=out("timeout 5 nslookup openai.com 127.0.0.1"):match("Name:.-Address")~=nil
+ local baidu=probe(nil,{url="https://www.baidu.com/robots.txt",codes={[200]=true,[301]=true,[302]=true}},timeout)
  local dns=out("timeout 5 nslookup example.com"):match("Name:.-Address")~=nil
  local direct=probe(nil,{url="https://example.com/",codes={[200]=true}},timeout)
- return {at=os.time(),gateway=not not ping,dns=dns,direct=direct,sites=services}
+ return {at=os.time(),gateway=not not gateway,gatewayMs=gateway,ip=not not ip,ipMs=ip,localdns=localdns,baidu=baidu,dns=dns,direct=direct,sites=services}
 end
 
 local function valid(id)return type(id)=="string" and id:match("^[%w_]+$")end
@@ -110,6 +115,28 @@ function M.candidate(v,targets,timeout)
  if not exited then n.kill(pid,n.const.SIGTERM);n.waitpid(pid) end
  os.remove(file)
  if ok then return ms end
+end
+-- Each worker owns its own proxy and probe paths; collect in policy order.
+function M.wave(list,targets,timeout)
+ local jobs,values={},{}
+ for i,v in ipairs(list)do
+  local file=R.run.."/wave-"..i
+  os.remove(file)
+  io.stdout:flush()
+  local pid=n.fork()
+  if pid==0 then
+   local ok,ms=pcall(M.candidate,v,targets,timeout)
+   if ok and ms then R.write(file,{ms=ms}) end
+   os.exit(0)
+  end
+  jobs[i]={pid=pid,path=file}
+ end
+ for i,j in ipairs(jobs) do
+  if j.pid then n.waitpid(j.pid) end
+  values[i]=(R.load(j.path) or {}).ms
+  os.remove(j.path)
+ end
+ return values
 end
 function M.fingerprint()
  return out("sha256sum /etc/config/passwall"):match("^(%x+)")

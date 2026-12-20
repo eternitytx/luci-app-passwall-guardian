@@ -18,7 +18,14 @@ local inv=R.inventory(cfg,state)
 local A=dofile(R.base.."/adapter.lua")(R)
 A.sleep=function(t) require'nixio'.nanosleep(t,0) end
 local tick=dofile(R.base.."/engine.lua")(R,A)
-local ok=pcall(tick,cfg,state,inv)
+local jobs=R.lock("jobs")
+local job
+if jobs then
+ job=R.load(R.run.."/job")
+ os.remove(R.run.."/job")
+ jobs:close()
+end
+local ok=pcall(tick,cfg,state,inv,job)
 state.error=not ok
 state.updated=os.time()
 R.write(R.run.."/state",state)
