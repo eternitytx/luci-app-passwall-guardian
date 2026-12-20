@@ -5,6 +5,7 @@ local R=dofile("/usr/share/passwall-guardian/runtime.lua")
 function index()
  entry({"admin","services","passwall_guardian"},template("passwall_guardian"),"PassWall Guardian",62).dependent=true
  entry({"admin","services","passwall_guardian","status"},call("status")).leaf=true
+ entry({"admin","services","passwall_guardian","feed"},post("feed")).leaf=true
  entry({"admin","services","passwall_guardian","save"},post("save")).leaf=true
 end
 local function send(fn)
@@ -21,5 +22,14 @@ function save()
   local r=R.save(json.parse(body))
   if r.ok then R.write(R.run.."/refresh",{}) end
   return r
+ end)
+end
+
+function feed()
+ send(function()
+  local M=dofile(R.base.."/selection.lua")
+  local raw=http.formvalue("options") or "{}"
+  assert(#raw<1024)
+  return M.manage(R,http.formvalue("action"),json.parse(raw))
  end)
 end

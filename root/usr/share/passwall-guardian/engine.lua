@@ -32,6 +32,7 @@ local function change(cfg,s,inv,dst,hash,targets)
 end
 local function sample(cfg,state,v,targets)
  local ms=A.candidate(v,targets,cfg.timeout)
+ state.checked[v.id]=ms and ms>=0 and os.time() or nil
  if ms~=nil then
   local list=state.samples[v.id] or {}
   C.sample(list,ms);state.samples[v.id]=list
@@ -51,9 +52,18 @@ return function(cfg,s,inv)
  if not cfg.enabled or inv.issue then return end
  local hash=A.fingerprint()
  local id=inv.active.id
+ -- Keep main-line samples separate from standby rankings.
+ if s.sampleTargets~=cfg.targets then
+  s.checked={};s.mainSamples={};s.sampleTargets=cfg.targets
+ end
+ if s.node~=id then
+  if s.node then s.checked[s.node]=nil end
+  s.mainSamples={}
+ end
  local present={}
  for _,v in ipairs(inv.nodes)do present[v.id]=true end
  for key in pairs(s.samples)do if not present[key] then s.samples[key]=nil end end
+ for key in pairs(s.checked)do if not present[key] then s.checked[key]=nil end end
  local function diagnostics()
   if not s.services.at or os.time()-s.services.at>=180 or s.services.node~=id then
    s.services=A.diagnose(inv.port,cfg.timeout);s.services.node=id
@@ -75,6 +85,13 @@ return function(cfg,s,inv)
   end
  end
  if s.owner~=id then s.owner=nil end
+ local ms=-1
+ if C.all(s.last) then
+  ms=0
+  for _,x in ipairs(s.last) do ms=math.max(ms,x.ms or 0) end
+ end
+ C.sample(s.mainSamples,ms)
+ s.checked[id]=ms>=0 and os.time() or nil
  local regular=C.order(inv.nodes,inv.active,cfg,false)
  if bad then
   event(s,"failed",id)

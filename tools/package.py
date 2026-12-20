@@ -3,7 +3,7 @@ import gzip, hashlib, io, os, pathlib, subprocess, sys, tarfile
 from pathlib import Path
 os.chdir(Path(__file__).resolve().parents[1])
 name='luci-app-passwall-guardian'
-version='0.1.0-r1'
+version='0.2.0-r1'
 deps='luci-base luci-compat lua libuci-lua luci-lib-nixio luci-lib-jsonc curl ca-bundle coreutils-timeout'
 description='Endpoint monitoring and opt-in verified failover for PassWall'
 dist=Path('dist')
@@ -36,7 +36,7 @@ if 'apk' in sys.argv:
     subprocess.run(args,check=True)
 else:
     path=dist/f'{name}_{version}_all.ipk'
-    payload=[(f.relative_to('root').as_posix(),f.read_bytes(),f.parent.name=='init.d') for f in files]
+    payload=[(f.relative_to('root').as_posix(),f.read_bytes(),f.parent.name in ('init.d','cgi-bin')) for f in files]
     data=archive(payload)
     control=f"""Package: {name}
 Version: {version}

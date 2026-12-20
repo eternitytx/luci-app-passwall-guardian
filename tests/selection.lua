@@ -1,0 +1,38 @@
+local M=dofile('root/usr/share/passwall-guardian/selection.lua')
+local rows={}
+for _,p in ipairs({'shadowsocks','trojan','vless','hysteria2'}) do
+ local o={protocol=p,address='example.org',port='443',password='a &+@b',method='aes-128-gcm',tls='1',
+  hysteria2_auth_password='a &+@b',uuid='test',transport=p=='vless' and 'xhttp' or 'tcp',
+  reality='1',reality_publicKey='pub',xhttp_path='/path?x=2',xhttp_mode='stream-one'}
+ local link=M.uri(o,p)
+ local x=M.clash(o,p)
+ assert(x.server=='example.org' and x.port==443)
+ if p=='vless' then assert(link:find('path=%%2Fpath%%3Fx%%3D2') and x['xhttp-opts'].mode=='stream-one')
+ elseif p~='shadowsocks' then assert(link:find('a%%20%%26%%2B%%40b@')) end
+ rows[#rows+1]={link=link,proxy=x}
+end
+assert(#require'luci.jsonc'.parse(M.render(rows,'clash')).proxies==4)
+assert(require'nixio'.bin.b64decode(M.render(rows,'rocket')):find('ss://'))
+assert(not M.render({},'rocket'))
+print('Both formats passed')
+local C=dofile('root/usr/share/passwall-guardian/core.lua')
+local now=os.time()
+local s={node='active',checked={active=now},mainSamples={220,220,220},updated=now,sampleTargets=C.defaults.targets}
+local inv={active={id='active'},nodes={}}
+for _,id in ipairs({'active','expired','excluded','metered','low','few','failed','ok'})do
+ s.checked[id]=now
+ inv.nodes[#inv.nodes+1]={id=id,name=id,supported=true,excluded=id=='excluded',paid=id=='metered',ms=100,
+  score=id=='low' and 79 or 90,n=id=='few' and 2 or 10,good=8}
+end
+s.checked.failed=nil;s.checked.expired=now-3601
+local R={core=C,state=function()return s end,inventory=function()return inv end,
+ settings=function()return {enabled=true,targets=C.defaults.targets,interval=10} end}
+package.loaded.uci={cursor=function()return {get_all=function()
+ return {address='example.org',port=443,tls='1',protocol='trojan',password='test'}
+end} end}
+local cfg={minimum=3,score=80,count=10}
+local out=M.pick(R,cfg)
+assert(#out==2 and out[1].name=='ok' and out[2].name=='active')
+cfg.count=1;assert(#M.pick(R,cfg)==1)
+s.sampleTargets='other';assert(#M.pick(R,cfg)==0)
+print('Selection boundaries passed')
