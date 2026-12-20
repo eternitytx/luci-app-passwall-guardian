@@ -10,7 +10,7 @@
 #pwg *{box-sizing:border-box;min-width:0}
 #pwg :is(.pg-top,.pg-route,.pg-target,#pg-message){display:flex;align-items:center;justify-content:space-between;gap:10px}
 #pwg .pg-top,#pwg #pg-message{flex-wrap:wrap}
-#pwg b,#pwg strong,#pwg summary{font-weight:620}
+#pwg b,#pwg strong{font-weight:620}
 #pwg strong{font-size:23px;letter-spacing:-.6px}
 #pwg .pg-icon{display:inline-block;width:18px;height:18px;vertical-align:middle;flex:none}
 #pwg>.pg-top>div,#pwg>.pg-top strong{display:flex;align-items:center;gap:10px}
@@ -18,7 +18,7 @@
 #pwg small,#pwg .pg-route span{font-size:12px;color:var(--muted);line-height:1.5}
 #pwg #pg-state,#pwg .pg-rating{background:var(--soft);color:var(--accent);font-size:12px;font-weight:600;padding:4px 9px;border-radius:7px}
 #pwg :is(button,input,select,textarea){border:1px solid var(--rule);background:var(--paper);color:inherit;border-radius:10px;font:inherit;padding:8px 12px;margin:0;height:auto;width:auto}
-#pwg button,#pwg summary{cursor:pointer}
+#pwg button{cursor:pointer}
 #pwg button{font-size:13px;font-weight:540}
 #pwg button:disabled{opacity:.52;cursor:default}
 #pwg button:not(:disabled):hover{filter:brightness(.95)}
@@ -30,7 +30,7 @@
 #pwg #pg-message:not(:empty){padding:10px 0}
 #pwg #pg-message button:first-child,#maincontent #pwg #pg-feed :is([data-feed=show],[data-feed=save]){color:white;background:var(--accent);border-color:transparent}
 #pwg .pg-overview{display:grid;grid-template-columns:minmax(0,2fr) minmax(265px,1fr);gap:16px;margin-bottom:16px}
-#pwg .pg-block,#pwg .pg-relay,#pwg details{border:1px solid var(--rule);border-radius:17px;padding:20px}
+#pwg .pg-block,#pwg .pg-relay,#pwg .pg-fold{border:1px solid var(--rule);border-radius:17px;padding:20px}
 #pwg .pg-line{background:linear-gradient(130deg,var(--soft),var(--paper) 73%)}
 #pwg .pg-signal{display:inline-flex;align-items:center;gap:7px;font-size:13px;font-weight:560;white-space:nowrap}
 #pwg .pg-signal:before,#pwg .pg-event:before{content:"";display:block;width:8px;height:8px;border-radius:50%;background:var(--dot,#97a4bd)}
@@ -84,15 +84,21 @@
 #pwg .pg-trace{gap:1px;margin:5px 0 10px}
 #pwg .pg-trace i{height:10px}
 #pwg .pg-site{width:26px;height:26px;object-fit:contain;background:white;padding:3px;border-radius:7px}
-#pwg details{padding:0 16px;margin:14px 0;border-radius:13px}
-#pwg summary{font-size:14px;padding:14px 0}
-#pwg details[open]{padding-bottom:14px}
-#pwg details:last-child{margin-bottom:0}
+#pwg .pg-fold{padding:0 16px;margin:14px 0;border-radius:13px}
+#pwg .pg-fold>[hidden]{display:none!important}
+#pwg .pg-fold>div{padding-bottom:14px}
+#maincontent #pwg .pg-toggle,#pwg .pg-toggle{display:flex;align-items:center;justify-content:space-between;gap:12px;text-align:start;width:calc(100% + 32px);max-width:none;margin:0 -16px;padding:12px 16px;font-size:14px;font-weight:600;color:inherit;background:transparent;border:0;border-radius:13px;box-shadow:none}
+#pwg .pg-toggle span{flex:none;display:grid;place-items:center;width:24px;height:24px;background:var(--soft);border-radius:50%;color:var(--accent)}
+#pwg .pg-toggle span:before,#pwg .pg-toggle span:after{content:"";grid-area:1/1;width:12px;height:2px;background:currentColor;border-radius:2px}
+#pwg .pg-toggle span:after{transform:rotate(90deg)}
+#pwg .pg-toggle[aria-expanded=true] span:after{display:none}
+#pwg .pg-toggle:hover span,#pwg .pg-toggle[aria-expanded=true] span{color:var(--paper);background:var(--accent)}
+#pwg .pg-fold:last-child{margin-bottom:0}
 #pwg .pg-relay{background:var(--soft);margin-bottom:20px}
 #pwg .pg-relay small{display:block;margin-top:6px}
 #pwg #pg-keys{border:0;border-top:1px solid var(--rule);border-radius:0;padding:0}
-#pwg #pg-keys summary{font-size:13px;padding:12px 0 0;font-weight:500}
-#pwg #pg-keys[open] summary{padding-bottom:10px}
+#pwg #pg-keys .pg-toggle{width:100%;margin:0;padding:12px 0 0;font-size:13px;font-weight:500}
+#pwg #pg-keys>div{padding:10px 0 0}
 #pwg #pg-urls label{grid-template-columns:minmax(0,1fr) auto;align-items:center;margin:12px 0}
 #pwg #pg-urls input{grid-row:2}
 #pwg #pg-urls button{grid-area:2/2}

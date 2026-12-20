@@ -31,7 +31,13 @@ const note=s=>'<p class="pg-note">'+esc(s)+'</p>';
 const routes=['overview','nodes','relay','policy','history'];
 const pages=()=>[t('运行概览','Overview'),t('节点池','Nodes'),t('中转订阅','Relay'),t('策略设置','Policy'),t('切换记录','History')];
 tab=Math.max(0,routes.indexOf(location.hash.slice(1)));
-const fold=(id,label,html)=>'<details id="pg-'+id+'"><summary>'+esc(label)+'</summary>'+html+'</details>';
+const fold=(id,label,html)=>'<section class="pg-fold" id="pg-'+id+'">'+
+ '<button type="button" class="pg-toggle" aria-expanded="false" aria-controls="pg-panel-'+id+'">'+esc(label)+
+ '<span aria-hidden="true"></span></button><div id="pg-panel-'+id+'" hidden>'+html+'</div></section>';
+function expand(button,open){
+ button.setAttribute('aria-expanded',String(open));
+ document.getElementById(button.getAttribute('aria-controls')).hidden=!open;
+}
 let feedDirty=false;
 // Eternity adds a live chart asynchronously. Keep it mounted outside the polled content.
 function attachHistory(){
@@ -283,12 +289,17 @@ function render(){
  $('state').textContent=data.policy.enabled?(data.policy.auto?t('自动切换','Automatic'):t('仅监控','Monitor')):t('未启用','Off');
  $('tabs').innerHTML=pages().map((v,i)=>'<button data-guardian-tab="'+i+'" aria-pressed="'+(tab===i)+'" class="'+(tab===i?'chosen':'')+'">'+icon(['pulse','globe','relay','policy','history'][i])+v+'</button>').join('');
  const issue=data.pending?'manual':data.issue||(s.error?'internal':'');
- const expanded=[...root.querySelectorAll('details[open]')].map(d=>d.id);
+ const expanded=[...root.querySelectorAll('.pg-toggle[aria-expanded="true"]')].map(b=>b.parentElement.id);
+ const focused=document.activeElement?.closest('#pwg .pg-toggle')?.parentElement.id;
  const pool=()=>fold('sources',t('上游订阅与通过率','Providers and pass rates')+' · '+data.feeds.length,feeds()+performance())+
   '<div class="pg-top"><b>'+ (managePool?t('全部节点','All nodes'):t('中转精选','Relay selection'))+' · '+data.nodes.filter(v=>managePool||v.selectedName).length+'</b><button data-pool="1">'+(managePool?t('返回精选','Selection'):t('全部节点','All nodes'))+'</button></div>' +'<input id="pg-search" placeholder="'+t('搜索地区、节点、订阅','Filter nodes')+'" value="'+esc(query)+'">'+filters()+'<div id="pg-list">'+ranks()+'</div>';
  const history=()=>fold('analysis',t('保障分析与重试详情','Analysis and retries'),analysis())+logbook();
  $('main').innerHTML=(issue?note(msg(issue)):'')+[overview,pool,feed,settings,history][tab]();
- for(const id of expanded){const d=document.getElementById(id);if(d)d.open=true}
+ for(const id of expanded){
+  const button=document.getElementById(id)?.querySelector('.pg-toggle');
+  if(button)expand(button,true);
+ }
+ if(focused)document.getElementById(focused)?.querySelector('.pg-toggle')?.focus({preventScroll:true});
  if($('score-history'))$('score-history').hidden=tab!==1;
  const activeTab=$('tabs').querySelector('.chosen');
  if(activeTab)$('tabs').scrollLeft=activeTab.offsetLeft-$('tabs').offsetLeft-20;
@@ -333,6 +344,7 @@ root.addEventListener('input',e=>{
 });
 root.addEventListener('click',e=>{
  const b=e.target.closest('button');if(!b||!data)return;
+ if(b.classList.contains('pg-toggle')){expand(b,b.getAttribute('aria-expanded')!=='true');return}
  if(b.dataset.jump){
   $('tabs').querySelector('[data-guardian-tab="'+b.dataset.jump+'"]').click();
   $('tabs').scrollIntoView({block:'nearest'});
