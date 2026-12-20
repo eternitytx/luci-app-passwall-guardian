@@ -17,11 +17,11 @@ const messages={
  ok:['正常','OK'],fail:['失败','Failed']
 };
 const msg=k=>messages[k]?t(...messages[k]):t('参数无效 ','Invalid setting ')+esc(k);
-let tab=0,data,draft,dirty=false,busy=false,query='',limit=40;
+let managePool=false,tab=0,data,draft,dirty=false,busy=false,query='';
 const card=(title,value,detail='')=>'<div class="pg-card"><small>'+esc(title)+'</small><strong>'+esc(value)+'</strong><small>'+esc(detail)+'</small></div>';
 const row=(a,b,c='')=>'<div class="pg-row"><b>'+esc(a)+'</b><span>'+esc(b)+'</span><small>'+esc(c)+'</small></div>';
 const note=s=>'<p class="pg-note">'+esc(s)+'</p>';
-const pages=()=>[t('运行概览','Overview'),t('节点排行','Nodes'),t('订阅','Feeds'),t('服务与诊断','Diagnostics'),t('切换记录','History'),t('精选订阅','Selected'),t('策略设置','Settings')];
+const pages=()=>[t('运行概览','Overview'),t('节点排行','Nodes'),t('订阅','Feeds'),t('服务与诊断','Diagnostics'),t('切换记录','History'),t('节点订阅','Subscribe'),t('策略设置','Settings')];
 function overview(){
  const s=data.status,v=data.nodes.find(x=>x.id===data.active);
  const recent=s.node===data.active&&data.now-s.at<Math.max(180,data.policy.interval*3);
@@ -33,10 +33,9 @@ function overview(){
  (s.last||[]).map((x,i)=>row(s.urls?.[i]||'#'+(i+1),msg(x.state),x.ms+' ms · HTTP '+x.code)).join('');
 }
 function ranks(){
- const list=data.nodes.filter(n=>(n.name+' '+n.provider+' '+n.region).toLowerCase().includes(query.toLowerCase())).sort((a,b)=>b.score-a.score);
- return list.slice(0,limit).map(n=>'<div class="pg-row"><label><input type="checkbox" data-id="'+esc(n.id)+'" '+(draft.disabled[n.id]?'':'checked')+' '+(!n.supported?'disabled':'')+'> '+esc(n.name)+'</label><span>'+esc(n.region+' · '+n.provider)+(n.paid?' · '+t('高倍率','Metered'):'')+'</span><small>'+
- (!n.supported?t('不支持','Unsupported'):n.excluded?t('已排除','Excluded'):n.id===data.active?t('当前','Active'):n.n?n.score+' / 100 · '+n.good+'/'+n.n+' · '+(n.ms??'—')+' ms':t('待采样','Pending'))+'</small></div>').join('')+
- (list.length>limit?'<button data-more="1">'+t('显示更多','More')+'</button>':'');
+ const list=data.nodes.filter(n=>(managePool||n.selectedName)&&(n.name+' '+n.provider+' '+n.region).toLowerCase().includes(query.toLowerCase())).sort((a,b)=>b.score-a.score);
+ return list.map(n=>'<div class="pg-row"><label><input type="checkbox" data-id="'+esc(n.id)+'" '+(draft.disabled[n.id]?'':'checked')+' '+(!n.supported?'disabled':'')+'> '+esc((managePool?n.label:n.selectedName)||n.name)+'</label><span>'+esc(n.region)+(n.paid?' · '+t('高倍率','Metered'):'')+'</span><small>'+
+ (!n.supported?t('不支持','Unsupported'):n.excluded?t('已排除','Excluded'):(n.id===data.active?t('当前 · ','Active · '):'')+(n.n?n.good+'/'+n.n+' · '+(n.ms??'—')+' ms':t('待采样','Pending')))+'</small></div>').join('');
 }
 function feeds(){
  return note(t('节点数量变化自监控开启后记录。到期前 7 天在此提醒。','Node changes are tracked while enabled. Expiry alerts start 7 days ahead.'))+data.feeds.map(f=>row(f.name+' · '+f.count,(f.remaining||'—')+' · '+(f.expiry||'—')+(f.days<=7?' ⚠ '+t('即将或已经到期','Due or expired'):''),f.delta?'+'+f.delta.plus+' / −'+f.delta.minus+' · '+fmt(f.delta.at):'—')).join('');
@@ -70,6 +69,8 @@ async function updateFeed(action='view'){
  if(['rotate','revoke'].includes(action)&&box.dataset.enabled==='yes'&&!confirm(t('现有链接将立即失效，继续吗？','Invalidate existing URLs?')))return;
  const options={};
  if(action==='save'){
+  options.all=$('all').checked;
+  if(options.all&&box.dataset.all!=='true'&&box.dataset.enabled==='yes'&&!confirm(t('现有订阅链接将包含全部可导出的节点，包括未测速、被排除和高倍率节点。继续吗？','Include all exportable nodes in existing URLs, including excluded and metered nodes?')))return;
   for(const input of box.querySelectorAll('[data-filter]')){
    if(!input.reportValidity())return;
    options[input.dataset.filter]=Number(input.value);
@@ -85,19 +86,22 @@ async function updateFeed(action='view'){
   const rows=Array.isArray(f.rows)?f.rows:[];
   const btn=(key,text)=>'<button type="button" data-feed="'+key+'">'+text+'</button>';
   const field=(key,label,max)=>'<label>'+label+'<input type="number" data-filter="'+key+'" required min="1" max="'+max+'" value="'+f[key]+'"></label>';
+  if(action==='save')refresh();
+  box.dataset.all=String(f.all);
   box.dataset.enabled=f.enabled?'yes':'no';
-  box.innerHTML='<div class="pg-top"><b>'+t('OpenAI 精选','OpenAI selection')+' · '+rows.length+'</b>'+
+  box.innerHTML='<div class="pg-top"><b>'+(f.all?t('全部节点','All nodes'):t('OpenAI 精选','OpenAI selection'))+' · '+rows.length+'</b>'+
    btn('view',t('刷新名单','Refresh'))+'</div>'+
-   '<div class="pg-grid">'+field('score',t('最低评分','Minimum score'),100)+field('minimum',t('最少检测次数','Minimum samples'),30)+field('count',t('最多节点数','Node limit'),50)+'</div>'+
+   '<label><span><input type="checkbox" id="pg-all" '+(f.all?'checked':'')+'> '+t('订阅全部节点，按评分排序','Subscribe to all nodes by score')+'</span></label>'+
+   '<div id="pg-filters" '+(f.all?'hidden':'')+'><div class="pg-grid">'+field('score',t('最低评分','Minimum score'),100)+field('minimum',t('最少检测次数','Minimum samples'),30)+field('count',t('最多节点数','Node limit'),50)+'</div></div>'+
    btn('save',t('保存筛选条件','Save filters'))+
-   note(t('按评分从高到低排列。仅保留最近一小时内末次检测通过的普通节点。客户端更新订阅时获取最新名单。','Highest scores first. Only regular nodes passing their latest check within one hour. Refresh the client subscription to update.'))+
+   note(f.all?t('包含未测速、未通过及高倍率节点。未评分的排在末尾。','Includes untested, failed and metered nodes. Unrated nodes appear last.'):t('按评分从高到低排列。仅保留最近一小时内末次检测通过的普通节点。客户端更新订阅时获取最新名单。','Highest scores first. Only regular nodes passing their latest check within one hour. Refresh the client subscription to update.'))+
    (f.issue?note(f.issue==='targets'?t('请同时检测 chatgpt.com 和 openai.com。','Monitor both chatgpt.com and openai.com.'):t('等待下一轮有效检测。','Waiting for fresh checks.')):'')+
    (!f.endpoint?note(t('尚未配置 HTTPS 订阅入口。','Configure an HTTPS endpoint first.')):
     '<div class="pg-top"><b>'+t('订阅链接','Subscription URLs')+'</b><div>'+
      (f.enabled?btn(f.key?'view':'show',f.key?t('隐藏','Hide'):t('显示链接','Show URLs'))+' '+btn('rotate',t('更换密钥','Rotate key'))+' '+btn('revoke',t('停用','Revoke')):btn('rotate',t('生成链接','Create URLs')))+'</div></div>'+
      (f.key?note(t('链接持有人可以获取节点凭据。请勿公开或提交给在线转换工具。','URLs grant access to credentials. Keep private.')):'')+
      '<div id="pg-urls"></div>')+
-   (rows.length?rows.map(v=>row(v.name,v.region+' · '+v.score+' / 100',v.good+'/'+v.n+' · '+v.ms+' ms · '+fmt(v.at))).join(''):
+   (rows.length?rows.map(v=>row(v.name,v.region,v.good+'/'+v.n+' · '+(v.ms==null?'—':v.ms+' ms')+' · '+fmt(v.at))).join(''):
     note(t('暂无符合条件的节点，订阅暂时返回 503，避免清空客户端。','No matches. Returning 503 instead of an empty subscription.')));
   if(f.key&&f.endpoint){
    for(const [type,title] of [['rocket','Shadowrocket'],['clash','Clash / Mihomo']]){
@@ -124,7 +128,7 @@ function render(){
  $('state').textContent=data.policy.enabled?(data.policy.auto?t('自动切换','Automatic'):t('仅监控','Monitor')):t('未启用','Off');
  $('tabs').innerHTML=pages().map((v,i)=>'<button data-tab="'+i+'" class="'+(tab===i?'chosen':'')+'">'+v+'</button>').join('');
  const issue=data.pending?'manual':data.issue||(s.error?'internal':'');
- $('main').innerHTML=(issue?note(msg(issue)):'')+[overview,()=>note(t('勾选允许参与备选。每个节点保留 30 次抽测，重启清零。','Check to allow selection. Last 30 standby checks per node, reset on reboot.'))+'<input id="pg-search" placeholder="'+t('搜索地区、节点、订阅','Filter nodes')+'" value="'+esc(query)+'"><div id="pg-list">'+ranks()+'</div>',feeds,diagnostics,()=>s.events.map(e=>row(fmt(e.at),msg(e.key),data.nodes.find(v=>v.id===e.id)?.name||e.id)).join('')||note(t('暂无记录','No events yet')),feed,settings][tab]();
+ $('main').innerHTML=(issue?note(msg(issue)):'')+[overview,()=>'<div class="pg-top"><b>'+ (managePool?t('管理节点池','Manage pool'):t('本次订阅','Current selection'))+' · '+data.nodes.filter(v=>managePool||v.selectedName).length+'</b><button data-pool="1">'+(managePool?t('返回排行','Ranking'):t('管理节点池','Manage pool'))+'</button></div>' +'<input id="pg-search" placeholder="'+t('搜索地区、节点、订阅','Filter nodes')+'" value="'+esc(query)+'"><div id="pg-list">'+ranks()+'</div>',feeds,diagnostics,()=>s.events.map(e=>row(fmt(e.at),msg(e.key),data.nodes.find(v=>v.id===e.id)?.name||e.id)).join('')||note(t('暂无记录','No events yet')),feed,settings][tab]();
  if(tab===5)updateFeed();
 }
 function edit(){
@@ -151,7 +155,8 @@ async function refresh(save=false){
 }
 root.addEventListener('input',e=>{
  const b=e.target,k=b.dataset.key,id=b.dataset.id;
- if(b.id==='pg-search'){query=b.value;limit=40;$('list').innerHTML=ranks();return;}
+ if(b.id==='pg-all'){$('filters').hidden=b.checked;return;}
+ if(b.id==='pg-search'){query=b.value;$('list').innerHTML=ranks();return;}
  if(k)draft[k]=b.type==='checkbox'?b.checked:b.type==='number'?Number(b.value):b.value;
  else if(id){if(b.checked)delete draft.disabled[id];else draft.disabled[id]=true;}else return;
  edit();
@@ -159,8 +164,8 @@ root.addEventListener('input',e=>{
 root.addEventListener('click',e=>{
  const b=e.target.closest('button');if(!b||!data)return;
  if(b.id==='pg-lang'){zh=!zh;localStorage.setItem('pwg-lang',zh?'zh':'en');if(dirty)edit();render();}
- if(b.dataset.tab!=null){tab=Number(b.dataset.tab);render();}
- if(b.dataset.more){limit+=50;$('list').innerHTML=ranks();}
+ if(b.dataset.tab!=null){tab=Number(b.dataset.tab);managePool=false;query="";render();}
+ if(b.dataset.pool){managePool=!managePool;query='';render();}
  if(b.dataset.feed)updateFeed(b.dataset.feed);
  if(b.dataset.save)refresh(true);
  if(b.dataset.reset){dirty=false;$('message').textContent='';refresh();}

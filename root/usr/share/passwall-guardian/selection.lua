@@ -80,41 +80,57 @@ function M.render(rows,format)
  end
  return n.bin.b64encode(table.concat(lines,'\n'))
 end
-function M.pick(R,opts)
- local s=R.state()
- local cfg=R.settings()
- local now=os.time()
- if not cfg.enabled or not s or s.error or not s.checked or s.sampleTargets~=cfg.targets or
-    not s.updated or now-s.updated>300+cfg.interval then return {},'stale' end
- local hosts={}
- for _,t in ipairs(R.core.targets(cfg.targets))do
-  if t.codes[200] then hosts[t.url:match('^https://([^/]+)')]=true end
+-- Only rank the presentation snapshot. Do not reorder the failover inventory.
+function M.rank(R,inv,s,cfg)
+ for _,v in ipairs(inv.nodes) do
+  if not s or s.sampleTargets~=cfg.targets then R.core.rate(v,{})
+  elseif v.id==s.node then R.core.rate(v,s.mainSamples or {}) end
  end
- if not hosts['chatgpt.com'] or not hosts['openai.com'] then return {},'targets' end
- local inv=R.inventory(cfg,s)
- if inv.issue or not inv.active or s.node~=inv.active.id then return {},'stale' end
+ table.sort(inv.nodes,function(a,b)
+  if a.score~=b.score then return a.score>b.score end
+  local x,y=a.ms or math.huge,b.ms or math.huge
+  if x~=y then return x<y end
+  return a.id<b.id
+ end)
+ for i,v in ipairs(inv.nodes) do
+  local source=v.provider and v.provider~='' and v.provider or '本地'
+  local score=v.n>0 and v.score..'分' or '未评分'
+  v.label=table.concat({i,v.name,score,source},' '):gsub('%c',' ')
+ end
+end
+function M.pick(R,opts,inventory,state,policy)
+ local s=state or R.state() or {samples={},feeds={}}
+ local cfg=policy or R.settings()
+ local now=os.time()
+ local all=opts.all==true
+ if not all then
+  if not cfg.enabled or s.error or not s.checked or s.sampleTargets~=cfg.targets or
+     not s.updated or now-s.updated>300+cfg.interval then return {},'stale' end
+  local hosts={}
+  for _,t in ipairs(R.core.targets(cfg.targets))do
+   if t.codes[200] then hosts[t.url:match('^https://([^/]+)')]=true end
+  end
+  if not hosts['chatgpt.com'] or not hosts['openai.com'] then return {},'targets' end
+ end
+ local inv=inventory or R.inventory(cfg,s)
+ if not all and (inv.issue or not inv.active or s.node~=inv.active.id) then return {},'stale' end
+ M.rank(R,inv,s,cfg)
  local c=require'uci'.cursor()
  local out={}
- local used={}
  for _,v in ipairs(inv.nodes)do
-  local at=s.checked[v.id]
-  if v.id==s.node then R.core.rate(v,s.mainSamples or {}) end
-  if at and at<=now and now-at<=3600 and v.supported and not v.excluded and not v.paid
-    and v.n>=opts.minimum and v.score>=opts.score then
+  local at=s.checked and s.checked[v.id]
+  if all or (at and at<=now and now-at<=3600 and v.supported and not v.excluded and not v.paid
+    and v.n>=opts.minimum and v.score>=opts.score) then
    local o=c:get_all('passwall',v.id)
-   local name=v.name
-   if used[name] or name=='OpenAI' or name=='DIRECT' or name=='REJECT' then name=name..' · '..v.id end
-   used[name]=true
+   local name=v.label:gsub('^%d+ ',tostring(#out+1)..' ')
    local ok,link=pcall(M.uri,o,name)
-   if ok then out[#out+1]={name=name,proxy=M.clash(o,name),region=v.region,score=v.score,ms=v.ms,good=v.good,n=v.n,at=at,link=link} end
+   if ok then
+    v.selectedName=name
+    out[#out+1]={name=name,proxy=M.clash(o,name),region=v.region,score=v.score,ms=v.ms,good=v.good,n=v.n,at=at,link=link}
+    if not all and #out>=opts.count then break end
+   end
   end
  end
- table.sort(out,function(a,b)
-  if a.score~=b.score then return a.score>b.score end
-  if a.ms~=b.ms then return a.ms<b.ms end
-  return a.name<b.name
- end)
- while #out>opts.count do table.remove(out) end
  return out
 end
 function M.options(R)
@@ -124,6 +140,7 @@ function M.manage(R,action,p)
  local lock=assert(R.lock('feed'))
  local cfg=M.options(R)
  if action=='save' then
+  if p.all~=nil then assert(type(p.all)=='boolean');cfg.all=p.all end
   for k,v in pairs({score=100,minimum=30,count=50})do
    local x=p[k];assert(type(x)=='number' and x%1==0 and x>=1 and x<=v);cfg[k]=x
   end
@@ -137,6 +154,6 @@ function M.manage(R,action,p)
  local rows,issue=M.pick(R,cfg)
  for _,v in ipairs(rows) do v.link=nil;v.proxy=nil end
  return {endpoint=R.load("/etc/passwall-guardian-endpoint.json",{}).url,enabled=cfg.key~=nil,key=(action=='rotate' or action=='show') and cfg.key or nil,
-  count=cfg.count,score=cfg.score,minimum=cfg.minimum,rows=rows,issue=issue}
+  all=cfg.all==true,count=cfg.count,score=cfg.score,minimum=cfg.minimum,rows=rows,issue=issue}
 end
 return M

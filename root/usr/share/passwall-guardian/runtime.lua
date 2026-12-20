@@ -90,6 +90,8 @@ function M.snapshot()
  local cfg=M.settings()
  local state=M.state()
  local inv=M.inventory(cfg,state)
+ local Mfeed=dofile(M.base.."/selection.lua")
+ Mfeed.pick(M,Mfeed.options(M),inv,state,cfg)
  state.samples=nil;state.feeds=nil
  return {policy=cfg,status=state,nodes=inv.nodes,feeds=inv.feeds,active=inv.active and inv.active.id,
   issue=inv.issue,now=os.time(),pending=not not fs.access(M.config..".pending")}

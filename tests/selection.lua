@@ -32,7 +32,19 @@ package.loaded.uci={cursor=function()return {get_all=function()
 end} end}
 local cfg={minimum=3,score=80,count=10}
 local out=M.pick(R,cfg)
-assert(#out==2 and out[1].name=='ok' and out[2].name=='active')
+assert(#out==2 and out[1].name=='1 ok 90分 本地' and out[2].name:match('^2 active '))
 cfg.count=1;assert(#M.pick(R,cfg)==1)
 s.sampleTargets='other';assert(#M.pick(R,cfg)==0)
 print('Selection boundaries passed')
+cfg.all=true
+local all=M.pick(R,cfg)
+assert(#all==8)
+for i,v in ipairs(all) do
+ assert(v.name:match('^'..i..' .+ 未评分 本地$') and v.proxy.name==v.name)
+end
+s.sampleTargets=C.defaults.targets
+for i,v in ipairs(inv.nodes) do C.rate(v,{100,120,100});v.name='同名';v.provider='Test' end
+local sorted=M.pick(R,cfg)
+assert(#sorted==8 and sorted[1].name:match('^1 同名 %d+分 Test$'))
+assert(sorted[8].score<=sorted[1].score)
+print('Full inventory, ties and unscored labels passed')
