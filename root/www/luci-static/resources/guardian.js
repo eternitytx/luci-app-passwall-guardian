@@ -28,7 +28,29 @@ let managePool=false,tab=0,data,draft,dirty=false,busy=false,query='';
 const card=(title,value,detail='')=>'<div class="pg-card"><small>'+esc(title)+'</small><strong>'+esc(value)+'</strong><small>'+esc(detail)+'</small></div>';
 const row=(a,b,c='')=>'<div class="pg-row"><b>'+esc(a)+'</b><span>'+esc(b)+'</span><small>'+esc(c)+'</small></div>';
 const note=s=>'<p class="pg-note">'+esc(s)+'</p>';
-const pages=()=>[t('运行概览','Overview'),t('节点排行','Nodes'),t('订阅','Feeds'),t('服务与诊断','Diagnostics'),t('切换记录','History'),t('节点订阅','Subscribe'),t('策略设置','Settings'),t('保障分析','Analysis'),t('订阅表现','Performance')];
+const routes=['overview','nodes','relay','policy','history'];
+const pages=()=>[t('运行概览','Overview'),t('节点池','Nodes'),t('中转订阅','Relay'),t('策略设置','Policy'),t('切换记录','History')];
+tab=Math.max(0,routes.indexOf(location.hash.slice(1)));
+const fold=(id,label,html)=>'<details id="pg-'+id+'"><summary>'+esc(label)+'</summary>'+html+'</details>';
+let feedDirty=false;
+// Eternity adds a live chart asynchronously. Keep it mounted outside the polled content.
+function attachHistory(){
+ const area=root.previousElementSibling;
+ if(!area?.matches('.em-area')||!area.querySelector('.em-score'))return false;
+ area.hidden=tab!==1;
+ area.id='pg-score-history';
+ $('main').before(area);
+ return true;
+}
+if(!attachHistory()){
+ const observer=new MutationObserver(()=>{if(attachHistory())observer.disconnect()});
+ observer.observe(root.parentElement,{childList:true});
+ setTimeout(()=>observer.disconnect(),22000);
+}
+window.addEventListener('hashchange',()=>{
+ const index=routes.indexOf(location.hash.slice(1));
+ if(index>=0&&index!==tab)$('tabs').querySelector('[data-guardian-tab="'+index+'"]')?.click();
+});
 let page=1,area='',source='',kind='';
 function filters(){
  const select=(key,label,items,selected)=>'<select aria-label="'+esc(label)+'" data-filterby="'+key+'"><option value="">'+esc(label)+'</option>'+items.map(([k,v])=>'<option value="'+esc(k)+'" '+(selected===k?'selected':'')+'>'+esc(v)+'</option>').join('')+'</select>';
@@ -63,8 +85,8 @@ function regions(){
 function today(){
  const d=data.status.day;
  if(!d)return '';
- return '<div class="pg-grid">'+card(t('最近首测耗时','Last first attempt'),d.ms==null?'—':d.ms+' ms',t('并发请求中最慢的一项','Slowest concurrent request'))+
- card(t('今日首测通过率','First attempts today'),percent(d.good,d.total),d.good+' / '+d.total)+
+ return '<div class="pg-grid">'+card(t('最近一次检测耗时','Last first attempt'),d.ms==null?'—':d.ms+' ms',t('首次检测中最慢的请求','Slowest concurrent request'))+
+ card(t('今日首次检测通过率','First attempts today'),percent(d.good,d.total),d.good+' / '+d.total)+
  card(t('重试后恢复','Recovered on retry'),d.recovered,t('次 · 无需切换','No switch needed'))+
  card(t('今日切换','Switches today'),d.switches,t('自动 ','Auto ')+d.automatic+t(' · 手动 ',' · Manual ')+(d.switches-d.automatic))+'</div>'+
  '<div class="pg-grid">'+Object.entries(d.targets||{}).map(([url,x])=>card(url.split('/')[2],x.id===data.active?msg(x.state):'—',fmt(x.at)+' · HTTP '+x.code)).join('')+'</div>'+
@@ -81,7 +103,7 @@ function analysis(){
  '<div class="pg-chart">'+points.map(({m,b,ms})=>'<i title="'+esc(fmt(m*60)+' · '+(b?ms+' ms · '+b.good+'/'+b.n:'—'))+'" class="'+(b?b.good===b.n?'good':'bad':'')+'" style="height:'+Math.max(4,100*ms/(max||1))+'%"></i>').join('')+'</div>'+
  note(t('绿为全部通过，橙为出现波动，灰为无采样。连续 ','Green passed, orange unstable, grey missing. ')+c.retries+t(' 次同一目标失败才确认故障。全部超时约 ',' consecutive failures on one target. Timeout budget ~')+seconds+t(' 秒，另需验证备选。',' s plus candidate checks.'))+
  '<div class="pg-grid">'+card(t('首测失败','First failures'),d.failed,t('另有待确认 ','Inconclusive ')+d.unknown)+card(t('重试恢复','Recovered'),d.recovered)+card(t('确认故障','Confirmed'),d.confirmed)+card(t('故障切换成功','Failovers'),d.failovers)+'</div>'+
- '<b>'+t('各目标今日首测通过率','Daily first attempts by target')+'</b><div class="pg-grid">'+Object.entries(d.targets).map(([k,v])=>ratio(k,v.good,v.n,t('待确认 ','Inconclusive ')+v.unknown)).join('')+'</div>'+
+ '<b>'+t('各目标今日首次检测通过率','Daily first attempts by target')+'</b><div class="pg-grid">'+Object.entries(d.targets).map(([k,v])=>ratio(k,v.good,v.n,t('待确认 ','Inconclusive ')+v.unknown)).join('')+'</div>'+
  '<b>'+t('最近 16 次首测失败 · 复查过程','Last 16 first failures · retry details')+'</b>'+
  (d.history.map(h=>row(fmt(h.at)+' · '+nodeName(h.id),h.steps.map((x,i)=>(i+1)+'. '+([x.failed.length?x.failed.join(', ')+t(' 失败',' failed'):'',x.unknown.length?x.unknown.join(', ')+t(' 待确认',' inconclusive'):''].filter(Boolean).join(' / ')||'✓')+' '+x.ms+' ms').join(' → '),msg(h.reason)+(h.to?' · '+h.to:''))).join('')||note(t('今天尚无首测失败','No first failures today')));
 }
@@ -107,19 +129,20 @@ async function action(b){
   if(!res.ok)throw Error('HTTP '+res.status);
   const r=await res.json();if(r.error)throw Error(msg(r.error));
   if(!dirty)$('message').textContent=t('已提交，后台验证中。结果将在下一轮更新。','Queued for the next monitoring cycle.');
-  setTimeout(()=>{if(!dirty){$('message').textContent='';if(tab!==5&&tab!==6)refresh()}},12000);
+  setTimeout(()=>{if(!dirty){$('message').textContent='';if(tab===0||tab===4)refresh()}},12000);
  }catch(e){alert(e.message)}finally{b.disabled=false}
 }
 
 function overview(){
  const s=data.status,v=data.nodes.find(x=>x.id===data.active);
  const recent=s.node===data.active&&data.now-s.at<Math.max(180,data.policy.interval*3);
- const trend=s.trend||'',passed=trend.split('+').length-1;
+ const trend=s.trend||'';
  const active=!data.policy.enabled?t('未启用','Off'):data.issue?t('不可用','Unavailable'):!recent?t('等待采样','Waiting'):(s.last||[]).every(r=>r.state==='ok')?t('在线','Online'):t('需检查','Check');
- return '<section class="pg-hero"><small>'+active+'</small><h2>'+esc(v?.name||'—')+'</h2><div class="pg-bars">'+Array.from(trend.padStart(60,'.'),x=>'<i class="'+(x==='+'?'good':x==='-'?'bad':'')+'"></i>').join('')+'</div><small>'+t('最近 60 轮首测 · 绿为通过，橙为异常，灰为无记录','Last 60 first attempts · green passed, orange other, grey empty')+'</small></section>'+
- '<div class="pg-grid">'+card(t('首测通过','First attempts'),passed+' / '+trend.length,fmt(s.at))+card(t('节点总数','Nodes'),data.nodes.length,t('可用核心类型','Supported core types')+' · Xray / sing-box')+card(t('切换偏好','Priority'),priority(),data.policy.auto?t('允许自动切换','Auto enabled'):t('仅监控','Monitor only'))+'</div>'+
- today()+regions()+note(t('上轮检测结果 · 仅验证网络响应，不代表登录或实际对话可用。','Last checks measure reachability only, not login or actual chat.'))+
- (s.last||[]).map((x,i)=>row(s.urls?.[i]||'#'+(i+1),msg(x.state),x.ms+' ms · HTTP '+x.code)).join('');
+ return '<section class="pg-hero"><small>'+active+' · '+esc(v?.provider||'—')+' · '+priority()+' · '+esc(fmt(s.at))+'</small><h2>'+esc(v?.name||'—')+'</h2><div class="pg-bars">'+Array.from(trend.padStart(60,'.'),x=>'<i class="'+(x==='+'?'good':x==='-'?'bad':'')+'"></i>').join('')+'</div><small>'+t('最近 60 轮首测 · 绿为通过，橙为异常，灰为无记录','Last 60 first attempts · green passed, orange other, grey empty')+'</small></section>'+
+ today()+regions()+
+ fold('diagnostics',t('网站与网络诊断','Sites and network'),diagnostics())+
+ fold('checks',t('最近一轮检测详情','Latest checks'),note(t('仅验证网络响应，不代表登录或实际对话可用。','Checks measure reachability, not login or chat.'))+
+ (s.last||[]).map((x,i)=>row(s.urls?.[i]||'#'+(i+1),msg(x.state),x.ms+' ms · HTTP '+x.code)).join(''));
 }
 function ranks(){
  const list=data.nodes.filter(n=>(!area||n.region===area)&&(!source||n.provider===source)&&(!kind||category(n)===kind)&&(managePool||n.selectedName)&&(n.name+' '+n.provider+' '+n.region).toLowerCase().includes(query.toLowerCase())).sort((a,b)=>b.score-a.score);
@@ -154,7 +177,7 @@ function settings(){
   return '<label>'+t(cn,en)+input+'</label>';
  };
  return '<div class="pg-grid">'+field('enabled','启用监控','Monitor','checkbox')+field('auto','允许自动切换并重启 PassWall','Allow switch and PassWall restart','checkbox')+field('emergency','普通节点全部失败才启用高倍率','Metered fallback after all regular nodes fail','checkbox')+'</div>'+
- note(t('启动后会检测下方地址及诊断页的公共站点，轮流抽测普通备选。仅在同一目标连续失败、备选验证通过后切换。重启 PassWall 会中断连接。','Monitoring contacts configured and diagnostic sites and rotates standby tests. Switching requires consecutive failures on the same target and a verified backup. A restart interrupts connections.'))+
+ note(t('启动后会检测下方地址及概览中的诊断站点，轮流抽测普通备选。仅在同一目标连续失败、备选验证通过后切换。重启 PassWall 会中断连接。','Monitoring contacts configured and diagnostic sites and rotates standby tests. Switching requires consecutive failures on the same target and a verified backup. A restart interrupts connections.'))+
  '<div class="pg-grid">'+field('priority','选择偏好','Preference','select')+field('interval','轮间等待 5–1800 秒','Cycle wait 5–1800 s')+field('timeout','首测超时 2–20 秒','Initial timeout 2–20 s')+field('retry','复查超时 2–20 秒，0 跟随首测','Retry timeout 2–20 s, 0 inherits')+field('api','OpenAI API 检查间隔 15–3600 秒，0 关闭','OpenAI API interval 15–3600 s, 0 off')+field('retries','连续失败 2–5 次','Failure threshold 2–5')+field('pause','重试间隔 1–10 秒','Retry delay 1–10 s')+field('cooldown','保护期 10–3600 秒','Cooldown 10–3600 s')+field('limit','高倍率门槛 1–100','Metered threshold 1–100')+'</div>'+
  note(t('API 检查只验证主机响应，200 或 404 通过。启用后，备用节点需同时通过 API 检查。复查仅重试失败目标，三次及以上时最后一次沿用首测超时。普通节点每批最多验证 3 个。','API reachability accepts 200 or 404 and applies to standby tests. Only failed targets retry. At 3+ attempts the final timeout follows the initial one. Up to 3 regular candidates per batch.'))+
  field('targets','检测目标 · 每行一个 HTTPS 地址和成功状态码，例如 https://example.com/ 200,204','HTTPS targets · URL and accepted codes per line, e.g. https://example.com/ 200,204','text')+
@@ -166,6 +189,7 @@ function feed(){
 async function updateFeed(action='view'){
  const box=$('feed');
  if(!box||box.dataset.pending)return;
+ if(feedDirty&&action!=='save'&&!confirm(t('放弃未保存的筛选条件？','Discard filter edits?')))return;
  if(['rotate','revoke'].includes(action)&&box.dataset.enabled==='yes'&&!confirm(t('现有链接将立即失效，继续吗？','Invalidate existing URLs?')))return;
  const options={};
  if(action==='save'){
@@ -186,21 +210,23 @@ async function updateFeed(action='view'){
   const rows=Array.isArray(f.rows)?f.rows:[];
   const btn=(key,text)=>'<button type="button" data-feed="'+key+'">'+text+'</button>';
   const field=(key,label,max)=>'<label>'+label+'<input type="number" data-filter="'+key+'" required min="1" max="'+max+'" value="'+f[key]+'"></label>';
-  if(action==='save')refresh();
+  if(!box.isConnected)return;
+  feedDirty=false;
   box.dataset.all=String(f.all);
   box.dataset.enabled=f.enabled?'yes':'no';
-  box.innerHTML='<div class="pg-top"><b>'+(f.all?t('全部节点','All nodes'):t('OpenAI 精选','OpenAI selection'))+' · '+rows.length+'</b>'+
-   btn('view',t('刷新名单','Refresh'))+'</div>'+
+  box.innerHTML='<section class="pg-relay">'+
+   (!f.endpoint?note(t('尚未配置 HTTPS 订阅入口。','Configure an HTTPS endpoint first.')):
+    '<div class="pg-top"><b>'+t('中转订阅','Subscription relay')+' · '+(f.enabled?t('已启用','Enabled'):t('未启用','Disabled'))+'</b><div>'+
+     (f.enabled?btn(f.key?'view':'show',f.key?t('隐藏','Hide'):t('查看与复制链接','Show and copy URLs'))+' '+btn('rotate',t('更换密钥','Rotate key'))+' '+btn('revoke',t('停用链接','Revoke')):btn('rotate',t('生成链接','Create URLs')))+'</div></div>'+
+     (f.key?note(t('链接持有人可以获取节点凭据。请勿公开或提交给在线转换工具。','URLs grant access to credentials. Keep private.')):'')+
+     '<div id="pg-urls"></div><small>Shadowrocket · Clash / Mihomo · '+esc(f.endpoint)+'</small>')+
+   '</section><div class="pg-top"><b>'+t('节点筛选','Node filters')+'</b><small role="status" id="pg-saved">'+(action==='save'?t('已保存','Saved'):'')+'</small></div>'+
    '<label><span><input type="checkbox" id="pg-all" '+(f.all?'checked':'')+'> '+t('订阅全部节点，按评分排序','Subscribe to all nodes by score')+'</span></label>'+
    '<div id="pg-filters" '+(f.all?'hidden':'')+'><div class="pg-grid">'+field('score',t('最低评分','Minimum score'),100)+field('minimum',t('最少检测次数','Minimum samples'),30)+field('count',t('最多节点数','Node limit'),50)+'</div></div>'+
    btn('save',t('保存筛选条件','Save filters'))+
    note(f.all?t('包含未测速、未通过及高倍率节点。未评分的排在末尾。','Includes untested, failed and metered nodes. Unrated nodes appear last.'):t('按评分从高到低排列。仅保留最近一小时内末次检测通过的普通节点。客户端更新订阅时获取最新名单。','Highest scores first. Only regular nodes passing their latest check within one hour. Refresh the client subscription to update.'))+
    (f.issue?note(f.issue==='targets'?t('请同时检测 chatgpt.com 和 openai.com。','Monitor both chatgpt.com and openai.com.'):t('等待下一轮有效检测。','Waiting for fresh checks.')):'')+
-   (!f.endpoint?note(t('尚未配置 HTTPS 订阅入口。','Configure an HTTPS endpoint first.')):
-    '<div class="pg-top"><b>'+t('订阅链接','Subscription URLs')+'</b><div>'+
-     (f.enabled?btn(f.key?'view':'show',f.key?t('隐藏','Hide'):t('显示链接','Show URLs'))+' '+btn('rotate',t('更换密钥','Rotate key'))+' '+btn('revoke',t('停用','Revoke')):btn('rotate',t('生成链接','Create URLs')))+'</div></div>'+
-     (f.key?note(t('链接持有人可以获取节点凭据。请勿公开或提交给在线转换工具。','URLs grant access to credentials. Keep private.')):'')+
-     '<div id="pg-urls"></div>')+
+   '<div class="pg-top"><b>'+t('订阅名单','Selected nodes')+' · '+rows.length+'</b>'+btn('view',t('刷新名单','Refresh'))+'</div>'+
    (rows.length?rows.map(v=>row(v.name,v.region,v.good+'/'+v.n+' · '+(v.ms==null?'—':v.ms+' ms')+' · '+fmt(v.at))).join(''):
     note(t('暂无符合条件的节点，订阅暂时返回 503，避免清空客户端。','No matches. Returning 503 instead of an empty subscription.')));
   if(f.key&&f.endpoint){
@@ -220,7 +246,7 @@ async function updateFeed(action='view'){
     label.append(copy);$('urls').append(label);
    }
   }
- }catch(e){box.textContent=e.message}
+ }catch(e){if(box.isConnected){if($('saved'))$('saved').textContent=e.message;else box.textContent=e.message}}
  finally{delete box.dataset.pending}
 }
 function render(){
@@ -228,16 +254,22 @@ function render(){
  $('state').textContent=data.policy.enabled?(data.policy.auto?t('自动切换','Automatic'):t('仅监控','Monitor')):t('未启用','Off');
  $('tabs').innerHTML=pages().map((v,i)=>'<button data-guardian-tab="'+i+'" class="'+(tab===i?'chosen':'')+'">'+v+'</button>').join('');
  const issue=data.pending?'manual':data.issue||(s.error?'internal':'');
- $('main').innerHTML=(issue?note(msg(issue)):'')+[overview,()=>'<div class="pg-top"><b>'+ (managePool?t('管理节点池','Manage pool'):t('本次订阅','Current selection'))+' · '+data.nodes.filter(v=>managePool||v.selectedName).length+'</b><button data-pool="1">'+(managePool?t('返回排行','Ranking'):t('管理节点池','Manage pool'))+'</button></div>' +'<input id="pg-search" placeholder="'+t('搜索地区、节点、订阅','Filter nodes')+'" value="'+esc(query)+'">'+filters()+'<div id="pg-list">'+ranks()+'</div>',feeds,diagnostics,logbook,feed,settings,analysis,performance][tab]();
+ const expanded=[...root.querySelectorAll('details[open]')].map(d=>d.id);
+ const pool=()=>fold('sources',t('上游订阅与通过率','Providers and pass rates')+' · '+data.feeds.length,feeds()+performance())+
+  '<div class="pg-top"><b>'+ (managePool?t('全部节点','All nodes'):t('中转精选','Relay selection'))+' · '+data.nodes.filter(v=>managePool||v.selectedName).length+'</b><button data-pool="1">'+(managePool?t('返回精选','Selection'):t('全部节点','All nodes'))+'</button></div>' +'<input id="pg-search" placeholder="'+t('搜索地区、节点、订阅','Filter nodes')+'" value="'+esc(query)+'">'+filters()+'<div id="pg-list">'+ranks()+'</div>';
+ const history=()=>fold('analysis',t('保障分析与重试详情','Analysis and retries'),analysis())+logbook();
+ $('main').innerHTML=(issue?note(msg(issue)):'')+[overview,pool,feed,settings,history][tab]();
+ for(const id of expanded){const d=document.getElementById(id);if(d)d.open=true}
+ if($('score-history'))$('score-history').hidden=tab!==1;
  const activeTab=$('tabs').querySelector('.chosen');
  if(activeTab)$('tabs').scrollLeft=activeTab.offsetLeft-$('tabs').offsetLeft-20;
- if(tab===5)updateFeed();
+ if(tab===2)updateFeed();
 }
 function edit(){
  dirty=true;
  $('message').innerHTML='<button data-save="1">'+t('保存更改','Save')+'</button> <button data-reset="1">'+t('撤销','Discard')+'</button> <span id="pg-error"></span>';
 }
-async function refresh(save=false){
+async function refresh(save=false,force=false){
  if(busy)return;
  busy=true;
  try{
@@ -247,8 +279,8 @@ async function refresh(save=false){
   if(!res.ok)throw Error('HTTP '+res.status);
   const next=await res.json();
   if(next.error)throw Error(msg(next.error));
-  if(save){dirty=false;$('message').textContent=t('已保存','Saved');busy=false;return refresh();}
-  if(dirty)return;
+  if(save){dirty=false;$('message').textContent=t('已保存','Saved');busy=false;return refresh(false,true);}
+  if(dirty||feedDirty||(data&&tab===2&&!save&&!force))return;
   data=next;draft=JSON.parse(JSON.stringify(data.policy));
   if(Array.isArray(draft.disabled))draft.disabled={};
   render();
@@ -257,6 +289,7 @@ async function refresh(save=false){
 }
 root.addEventListener('input',e=>{
  const b=e.target,k=b.dataset.key,id=b.dataset.id;
+ if(b.id==='pg-all'||b.dataset.filter){feedDirty=true;$('saved').textContent=t('尚未保存','Unsaved changes')}
  if(b.id==='pg-all'){$('filters').hidden=b.checked;return;}
  if(b.dataset.filterby){
   if(b.dataset.filterby==='kind')kind=b.value;
@@ -271,8 +304,18 @@ root.addEventListener('input',e=>{
 });
 root.addEventListener('click',e=>{
  const b=e.target.closest('button');if(!b||!data)return;
+ if(b.dataset.guardianTab===String(tab))return;
+ if(b.id==='pg-lang'||b.dataset.guardianTab!=null){
+  if($('feed')?.dataset.pending)return;
+  if(feedDirty&&!confirm(t('放弃未保存的筛选条件？','Discard filter edits?')))return;
+  feedDirty=false;
+ }
  if(b.id==='pg-lang'){zh=!zh;localStorage.setItem('pwg-lang',zh?'zh':'en');if(dirty)edit();render();}
- if(b.dataset.guardianTab!=null){tab=Number(b.dataset.guardianTab);managePool=false;query="";render();}
+ if(b.dataset.guardianTab!=null){tab=Number(b.dataset.guardianTab);managePool=false;query=area=source=kind='';page=1;
+  window.history.replaceState(null,'','#'+routes[tab]);
+  render();
+  if(tab===1&&!dirty)refresh();
+ }
  if(b.dataset.pool){managePool=!managePool;query=area=source=kind='';page=1;render();}
  if(b.dataset.step){page+=Number(b.dataset.step);$('list').innerHTML=ranks();$('list').scrollIntoView({block:'nearest'});}
  if(b.dataset.order||b.dataset.code){
@@ -284,7 +327,7 @@ root.addEventListener('click',e=>{
  if(b.dataset.action)action(b);
  if(b.dataset.feed)updateFeed(b.dataset.feed);
  if(b.dataset.save)refresh(true);
- if(b.dataset.reset){dirty=false;$('message').textContent='';refresh();}
+ if(b.dataset.reset){dirty=false;$('message').textContent='';refresh(false,true);}
 });
-refresh();setInterval(()=>{if(!dirty&&!document.hidden&&tab!==1&&tab!==5&&tab!==6)refresh();},10000);
+refresh();setInterval(()=>{if(!dirty&&!document.hidden&&tab!==1&&tab!==2&&tab!==3)refresh();},10000);
 })();
