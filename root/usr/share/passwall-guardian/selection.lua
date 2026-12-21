@@ -73,10 +73,13 @@ function M.render(rows,format)
   lines[i]=format=='clash' and v.proxy or v.link
  end
  if format=='clash' then
-  return require'luci.jsonc'.stringify({proxies=lines,
+  local body=require'luci.jsonc'.stringify({proxies=lines,
    ['proxy-groups']={{name='OpenAI',type='select',proxies=names}},
    rules={'DOMAIN-SUFFIX,chatgpt.com,OpenAI','DOMAIN-SUFFIX,openai.com,OpenAI',
     'DOMAIN-SUFFIX,oaistatic.com,OpenAI','DOMAIN-SUFFIX,oaiusercontent.com,OpenAI','MATCH,DIRECT'}})
+  -- json-c escapes slashes, which some Clash YAML readers reject.
+  -- Only remove that optional JSON escape; preserve literal backslashes.
+  return (body:gsub('\\/', '/'))
  end
  return n.bin.b64encode(table.concat(lines,'\n'))
 end

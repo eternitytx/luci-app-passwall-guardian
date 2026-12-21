@@ -11,7 +11,16 @@ for _,p in ipairs({'shadowsocks','trojan','vless','hysteria2'}) do
  elseif p~='shadowsocks' then assert(link:find('a%%20%%26%%2B%%40b@')) end
  rows[#rows+1]={link=link,proxy=x}
 end
-assert(#require'luci.jsonc'.parse(M.render(rows,'clash')).proxies==4)
+local clash=M.render(rows,'clash')
+assert(not clash:find('\\/',1,true))
+local parsed=require'luci.jsonc'.parse(clash)
+assert(#parsed.proxies==4 and parsed.proxies[3]['xhttp-opts'].path=='/path?x=2')
+local special='US / "test" \\ / 示例'
+local secret='a\\/b+c=='
+local sample={{proxy={name=special,password=secret}}}
+local decoded=require'luci.jsonc'.parse(M.render(sample,'clash'))
+assert(decoded.proxies[1].password==secret and decoded.proxies[1].name==special)
+assert(decoded['proxy-groups'][1].proxies[1]==special)
 assert(require'nixio'.bin.b64decode(M.render(rows,'rocket')):find('ss://'))
 assert(not M.render({},'rocket'))
 print('Both formats passed')
