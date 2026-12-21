@@ -178,6 +178,7 @@ return function(cfg,s,inv,job)
   for _,paid in ipairs({false,true})do
    if paid and not (cfg.emergency and complete) then break end
    local pool=paid and C.order(inv.nodes,inv.active,cfg,true) or regular
+   if cfg.isolate then pool=C.eligible(pool,s) end
    if paid and #pool>0 then event(s,"emergency") end
    for start=1,#pool,3 do
     if A.fingerprint()~=hash or R.settings().rev~=cfg.rev then return event(s,"changed") end

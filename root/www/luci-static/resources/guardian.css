@@ -147,3 +147,16 @@
 #maincontent #pwg .pg-switches input:after{display:none!important}
 #maincontent #pwg :is(.pg-row,#pg-feed) input[type=checkbox]{appearance:checkbox!important;accent-color:var(--accent)}
 #maincontent #pwg :is(.pg-row,#pg-feed) input[type=checkbox]:before,#maincontent #pwg :is(.pg-row,#pg-feed) input[type=checkbox]:after{display:none}
+#pwg #pg-tabs,#maincontent #pwg #pg-tabs{grid-template-columns:repeat(6,minmax(0,1fr))}
+#pwg .pg-ranks{max-height:540px;overflow:auto;scrollbar-gutter:stable}
+#pwg .pg-rank{display:grid;grid-template-columns:28px minmax(0,1fr) minmax(64px,18%) 36px;gap:10px;align-items:center;padding:11px 0;border-bottom:1px solid var(--rule)}
+#pwg .pg-rank div small{display:block;margin-top:3px}
+#pwg .pg-rank b{overflow-wrap:anywhere}
+#pwg .pg-rank>b{text-align:right}
+#pwg .pg-rank svg{width:100%;max-height:36px;color:var(--accent)}
+#pwg .pg-sites{grid-template-columns:repeat(4,minmax(0,1fr))}
+@container(max-width:740px){
+ #pwg #pg-tabs button,#pwg #pg-tabs button:nth-child(n+4){grid-column:span 2}
+ #pwg .pg-sites{grid-template-columns:repeat(2,minmax(0,1fr))}
+ #pwg .pg-rank{grid-template-columns:20px minmax(0,1fr) 58px 26px;gap:6px}
+}

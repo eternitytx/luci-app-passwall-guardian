@@ -40,6 +40,10 @@ function M.lock(name)
 end
 function M.settings()
  local p=M.load(M.config,{})
+ if p.isolate==nil then
+  local legacy=M.load("/etc/eternity-isolation.json",{})
+  p.isolate=legacy and legacy.enabled==true or false
+ end
  local cfg=assert(C.validate(p))
  cfg.rev=p.rev or 0
  return cfg
@@ -107,15 +111,22 @@ end
 function M.state()
  return M.load(M.run.."/state",{events={},samples={},feeds={},trend="",services={}})
 end
-function M.snapshot()
+function M.snapshot(insights)
  local cfg=M.settings()
  local state=M.state()
  dofile(M.base.."/analysis.lua").day(state)
  local inv=M.inventory(cfg,state)
+ local detail
+ if insights==true then
+  local ok,v=pcall(function()
+   return dofile(M.base.."/insights.lua")(M,state,{active=inv.active and inv.active.id,nodes=inv.nodes})
+  end)
+  if ok then detail=v end
+ end
  local Mfeed=dofile(M.base.."/selection.lua")
  Mfeed.pick(M,Mfeed.options(M),inv,state,cfg)
  state.samples=nil;state.feeds=nil;state.history=nil;state.observed=nil;state.queue=nil
- return {policy=cfg,status=state,nodes=inv.nodes,feeds=inv.feeds,active=inv.active and inv.active.id,
+ return {insights=detail,policy=cfg,status=state,nodes=inv.nodes,feeds=inv.feeds,active=inv.active and inv.active.id,
   issue=inv.issue,now=os.time(),pending=not not fs.access(M.config..".pending")}
 end
 function M.save(p)

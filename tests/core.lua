@@ -143,3 +143,11 @@ assert(parse('荷兰').excluded and not parse('新加坡').excluded)
 assert(parse('台湾 x５．０').paid and not parse('美国 0.5x').paid)
 assert(parse('日本 剩余流量').excluded)
 assert(not C.validate({allowedRegions='US,US'}))
+
+assert(C.validate({}).isolate==false and C.validate({isolate=true}).isolate)
+local fn=C.eligible
+local a,b={id='a'},{id='b'}
+local s={samples={a={-1,-1,-1},b={-1,1,-1}}}
+assert(#fn({a,b},s)==1 and fn({a,b},s)[1]==b and #fn({a},s)==1)
+s.samples.a[4]=100
+assert(#fn({a,b},s)==2)

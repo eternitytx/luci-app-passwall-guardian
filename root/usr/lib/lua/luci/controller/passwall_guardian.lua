@@ -15,7 +15,7 @@ local function send(fn)
  http.prepare_content("application/json")
  http.write(json.stringify(ok and t or {error="internal"}))
 end
-function status()send(R.snapshot)end
+function status()send(function()return R.snapshot(http.formvalue("insights")=="1")end)end
 function save()
  send(function()
   local body=http.formvalue("policy") or ""

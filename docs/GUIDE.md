@@ -56,3 +56,9 @@ python3 tools/package.py apk
 CI packages both formats on pushes. Git tags starting with v produce prereleases. No automatic router deployment. The optional integration harness is for a temporary lab copy only. Tests cover policy validation, regional priority, recovery, metered gating and simulated rollback. Real standby tests covered Xray and sing-box. Live failover, firmware upgrades and the full firmware matrix remain unverified.
 
 MIT. Not affiliated with OpenWrt, PassWall or the monitored services.
+
+### 保障分析
+
+打开「保障分析」查看节点趋势、订阅通过率、今日最佳和重试详情。安装 Sidecar 网络中心后，页面还会按当前节点汇总最近 24 小时的站点探测。未安装采样器时仍可使用 Guardian 自身的统计。
+
+「策略设置」中的自动隔离默认关闭。启用后，连续 3 次失败的备用节点暂时退出自动切换候选，复测通过后恢复。若整组均失败，仍按原顺序尝试。手动切换和主动复测保持可用。

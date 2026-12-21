@@ -1,6 +1,6 @@
 -- Policy and inventory. No I/O in this module.
 local M={}
-local defaults={enabled=false,auto=false,emergency=false,interval=60,timeout=6,
+local defaults={enabled=false,auto=false,isolate=false,emergency=false,interval=60,timeout=6,
  api=0,retry=0,retries=3,pause=2,cooldown=120,priority="region",limit=5,
  targets="https://chatgpt.com/robots.txt 200\nhttps://openai.com/robots.txt 200",
  allowedRegions="",regions="",exclude="",paid="",aliases="",disabled={}}
@@ -163,5 +163,15 @@ end
 function M.all(results)
  for _,r in ipairs(results)do if r.state~="ok" then return false end end
  return #results>0
+end
+-- Only filter automatic candidates. Keep the original list if all fail.
+function M.eligible(pool,s)
+ local out={}
+ for _,v in ipairs(pool) do
+  local a=(s.samples or {})[v.id] or {}
+  local n=#a
+  if n<3 or a[n]>=0 or a[n-1]>=0 or a[n-2]>=0 then out[#out+1]=v end
+ end
+ return #out>0 and out or pool
 end
 return M
