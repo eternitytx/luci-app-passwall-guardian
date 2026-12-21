@@ -87,6 +87,7 @@
 #pwg .pg-fold{padding:0 16px;margin:14px 0;border-radius:13px}
 #pwg .pg-fold>[hidden]{display:none!important}
 #pwg .pg-fold>div{padding-bottom:14px}
+#pwg .pg-fold>.pg-section-title{padding:12px 0 6px;font-size:14px;line-height:20px;font-weight:650}
 #maincontent #pwg .pg-toggle,#pwg .pg-toggle{display:flex;align-items:center;justify-content:space-between;gap:12px;text-align:start;width:calc(100% + 32px);max-width:none;margin:0 -16px;padding:12px 16px;font-size:14px;font-weight:600;color:inherit;background:transparent;border:0;border-radius:13px;box-shadow:none}
 #pwg .pg-toggle span{flex:none;display:grid;place-items:center;width:24px;height:24px;background:var(--soft);border-radius:50%;color:var(--accent)}
 #pwg .pg-toggle span:before,#pwg .pg-toggle span:after{content:"";grid-area:1/1;width:12px;height:2px;background:currentColor;border-radius:2px}

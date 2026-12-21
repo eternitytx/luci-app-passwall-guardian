@@ -31,6 +31,9 @@ const note=s=>'<p class="pg-note">'+esc(s)+'</p>';
 const routes=['overview','nodes','relay','policy','history','insights'];
 const pages=()=>[t('运行概览','Overview'),t('节点池','Nodes'),t('中转订阅','Relay'),t('策略设置','Policy'),t('切换记录','History'),t('保障分析','Insights')];
 tab=Math.max(0,routes.indexOf(location.hash.slice(1)));
+const openSection=(id,label,html)=>'<section class="pg-fold" id="pg-'+id+'" aria-labelledby="pg-heading-'+id+'">'+
+ '<div class="pg-section-title" role="heading" aria-level="2" id="pg-heading-'+id+'">'+esc(label)+'</div>'+
+ '<div id="pg-panel-'+id+'">'+html+'</div></section>';
 const fold=(id,label,html)=>'<section class="pg-fold" id="pg-'+id+'">'+
  '<button type="button" class="pg-toggle" aria-expanded="false" aria-controls="pg-panel-'+id+'">'+esc(label)+
  '<span aria-hidden="true"></span></button><div id="pg-panel-'+id+'" hidden>'+html+'</div></section>';
@@ -173,8 +176,8 @@ function overview(){
  '<div class="pg-top"><small>'+t('最近 60 轮首次检测','Last 60 first checks')+'</small><small>'+passed+' / '+trend.length+t(' 通过',' passed')+'</small></div>'+
  '<div class="pg-bars">'+Array.from(trend.padStart(60,'.'),x=>'<i title="'+(x==='+'?t('通过','Passed'):x==='-'?t('异常','Failed'):t('未采样','No sample'))+'" class="'+(x==='+'?'good':x==='-'?'bad':'')+'"></i>').join('')+'</div>'+
  today()+'</section>'+targets()+'</div>'+regions()+
- fold('diagnostics',t('网站与网络诊断','Sites and network'),diagnostics())+
- fold('checks',t('最近一轮检测详情','Latest checks'),(d?note(t('路由器今日统计从 ','Router day since ')+fmt(d.start)+t(' 开始，重启清零。',' · cleared on reboot.')):'')+note(t('仅验证网络响应，不代表登录或实际对话可用。','Checks measure reachability, not login or chat.'))+
+ openSection('diagnostics',t('网站与网络诊断','Sites and network'),diagnostics())+
+ openSection('checks',t('最近一轮检测详情','Latest checks'),(d?note(t('路由器今日统计从 ','Router day since ')+fmt(d.start)+t(' 开始，重启清零。',' · cleared on reboot.')):'')+note(t('仅验证网络响应，不代表登录或实际对话可用。','Checks measure reachability, not login or chat.'))+
  (s.last||[]).map((x,i)=>row(s.urls?.[i]||'#'+(i+1),msg(x.state),x.ms+' ms · HTTP '+x.code)).join(''));
 }
 function ranks(){
