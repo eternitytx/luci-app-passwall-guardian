@@ -11,8 +11,11 @@ local function serve()
  if not ep.proxy or ep.proxy~=env('REMOTE_ADDR') or env('SERVER_ADDR')~=ep.bind then return end
  local cfg=M.options(R)
  if cfg.key~=key then return end
- if format=='profile' then return '200 OK',M.profile(ep.url..'?format=profile&key='..key) end
- local body=M.render(M.pick(R,cfg),format)
+ local file='/etc/passwall-guardian-routing.json'
+ local policy
+ if require'nixio.fs'.access(file) then policy=assert(R.load(file)) end
+ if format=='profile' then return '200 OK',M.profile(ep.url..'?format=profile&key='..key,policy,cfg.apple) end
+ local body=M.render(M.pick(R,cfg),format,policy,cfg.apple)
  if not body then return '503 Service Unavailable','No eligible nodes' end
  return '200 OK',body
 end

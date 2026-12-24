@@ -67,6 +67,12 @@ assert(scenario("unknown")=="")
 assert(scenario("fail")=="c")
 assert(scenario("rollback")=="ca")
 assert(scenario("paid")=="d")
+inv.managed=true
+assert(scenario("paid")=="")
+far.region='HK'
+assert(scenario("fail")=="b")
+far.region='JP'
+inv.managed=nil
 local changed,checked=scenario("incomplete")
 assert(changed=="" and checked=="cb")
 cfg.auto=false;assert(scenario("fail")=="")

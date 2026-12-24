@@ -148,7 +148,17 @@ return function(cfg,s,inv,job)
  C.sample(s.mainSamples,ms)
  recordScore(s,id,s.mainSamples,true)
  s.checked[id]=ms>=0 and os.time() or nil
- local regular=C.order(inv.nodes,inv.active,cfg,false)
+ local function poolFor(paid)
+  local pool=C.order(inv.nodes,inv.active,cfg,paid)
+  if inv.managed and (bad or s.owner or (job and job.action=='switch')) then
+   for i=#pool,1,-1 do
+    local r=pool[i].region
+    if r~='TW' and r~='US' and r~='JP' then table.remove(pool,i) end
+   end
+  end
+  return pool
+ end
+ local regular=poolFor(false)
  if job and job.action=="retest" then
   s.queue={}
   for _,v in ipairs(regular)do s.queue[#s.queue+1]=v.id end
@@ -177,7 +187,7 @@ return function(cfg,s,inv,job)
   local complete=true
   for _,paid in ipairs({false,true})do
    if paid and not (cfg.emergency and complete) then break end
-   local pool=paid and C.order(inv.nodes,inv.active,cfg,true) or regular
+   local pool=paid and poolFor(true) or regular
    if cfg.isolate then pool=C.eligible(pool,s) end
    if paid and #pool>0 then event(s,"emergency") end
    for start=1,#pool,3 do

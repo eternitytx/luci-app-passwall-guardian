@@ -108,3 +108,21 @@ assert(not profile:find('bad.example',1,true) and not profile:find('key=',1,true
 data.rules[#data.rules]='FINAL,普通加速'
 assert(profile:match('%[Rule%]\n(.*)')==table.concat(data.rules,'\n')..'\n')
 print('Private rule filtering and profile parity passed')
+local policy={Account={'login.example'},AI={'assistant.example'},Fast={'search.example'},
+ Apple={'shop.example'},Direct={'assets.example'},telegram={'192.0.2.0/24'}}
+rows[4].active=true
+local grouped=require'luci.jsonc'.parse(M.render(rows,'clash',policy))
+assert(#grouped['proxy-groups']==4)
+assert(grouped['proxy-groups'][3].proxies[1]==rows[4].proxy.name)
+local marks=require'nixio'.bin.b64decode(M.render(rows,'rocket',policy))
+assert(marks:find('%%E7%%A8%%B3%%E5%%AE%%9A%%20%%C2%%B7%%20AI'))
+assert(M.render({rows[2],rows[3]},'clash',policy)==nil)
+for mode,dest in pairs({auto='Apple 服务',direct='DIRECT',proxy='普通加速'}) do
+ local text=M.profile(nil,policy,mode)
+ local idx=assert(text:find('DOMAIN-SUFFIX,shop.example,'..dest,1,true))
+ assert((idx>text:find('GEOIP,CN,DIRECT',1,true))==(mode=='auto'))
+ assert(text:find('DOMAIN-SUFFIX,login.example,账号稳定',1,true))
+ assert(text:find('DOMAIN-SUFFIX,assistant.example,OpenAI 专用',1,true))
+ assert(text:find('DOMAIN-SUFFIX,assets.example,DIRECT',1,true))
+end
+print('Account pin, regional exclusions and three store modes passed')

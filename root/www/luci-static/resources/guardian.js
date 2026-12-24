@@ -231,6 +231,8 @@ async function updateFeed(action='view'){
  const options={};
  if(action==='save'){
   options.all=$('all').checked;
+  const store=box.querySelector('input[name="pg-store"]:checked');
+  if(store)options.apple=store.value;
   if(options.all&&box.dataset.all!=='true'&&box.dataset.enabled==='yes'&&!confirm(t('现有订阅链接将包含全部可导出的节点，包括未测速、被排除和高倍率节点。继续吗？','Include all exportable nodes in existing URLs, including excluded and metered nodes?')))return;
   for(const input of box.querySelectorAll('[data-filter]')){
    if(!input.reportValidity())return;
@@ -258,6 +260,7 @@ async function updateFeed(action='view'){
      (f.key?note(t('链接持有人可以获取节点凭据。请勿公开或提交给在线转换工具。','URLs grant access to credentials. Keep private.')):'')+
      '<div id="pg-urls"></div><small>Shadowrocket · Clash / Mihomo · '+esc(f.endpoint)+'</small>'+(f.enabled?fold('keys',t('密钥管理','Key management'),btn('rotate',t('更换密钥','Rotate key'))+' '+btn('revoke',t('停用链接','Revoke'))):''))+
    '</section><div class="pg-top"><b>'+t('节点筛选','Node filters')+'</b><small role="status" id="pg-saved">'+(action==='save'?t('已保存','Saved'):'')+'</small></div>'+
+   (f.advanced?'<div class="pg-top"><b>App Store</b><div>'+[['auto',t('智能','Auto')],['direct',t('直连','Direct')],['proxy',t('普通加速','Proxy')]].map(([v,l])=>'<label><input type="radio" name="pg-store" value="'+v+'" '+(v===f.apple?'checked':'')+'> '+l+'</label>').join('　')+'</div></div>'+note(t('保存后更新客户端配置。智能模式按 IP 判断，国内直连，境外由 Apple 服务组选路。账号稳定组优先使用入选的主节点。','Refresh client profiles after saving. Auto uses GeoIP, and account traffic prefers the selected primary.')):'')+
    '<label><span><input type="checkbox" id="pg-all" '+(f.all?'checked':'')+'> '+t('订阅全部节点，按评分排序','Subscribe to all nodes by score')+'</span></label>'+
    '<div id="pg-filters" '+(f.all?'hidden':'')+'><div class="pg-grid">'+field('score',t('最低评分','Minimum score'),100)+field('minimum',t('最少检测次数','Minimum samples'),30)+field('count',t('最多节点数','Node limit'),50)+'</div></div>'+
    btn('save',t('保存筛选条件','Save filters'))+
@@ -368,7 +371,7 @@ async function refresh(save=false,force=false){
 }
 root.addEventListener('input',e=>{
  const b=e.target,k=b.dataset.key,id=b.dataset.id;
- if(b.id==='pg-all'||b.dataset.filter){feedDirty=true;$('saved').textContent=t('尚未保存','Unsaved changes')}
+ if(b.id==='pg-all'||b.name==='pg-store'||b.dataset.filter){feedDirty=true;$('saved').textContent=t('尚未保存','Unsaved changes')}
  if(b.id==='pg-all'){$('filters').hidden=b.checked;return;}
  if(b.dataset.filterby){
   if(b.dataset.filterby==='kind')kind=b.value;

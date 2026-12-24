@@ -63,10 +63,19 @@ local function matches(file,id,port)
  end
  for _,v in ipairs(cfg.outbounds)do
   local tag=v.tag or ""
-  if tag==id or tag:sub(1,#id+1)==id..":" then
+  local shunt=not port and tag:match('^PGAI:') and R.slot(require'uci'.cursor())==id
+  if shunt or tag==id or tag:sub(1,#id+1)==id..":" then
    local o=require'uci'.cursor():get_all("passwall",id)
    local settings=v.settings or {}
    local server=(settings.vnext or settings.servers or {})[1] or settings
+   if shunt and o and o.type=='sing-box' and v.protocol=='socks' and server.address=='127.0.0.1' then
+    local p=tonumber(server.port)
+    if not p then return false end
+    for _,prefix in ipairs({'nodesocks_PGAI_','nodesocks_PGAccount_','nodesocks_'}) do
+     if matches('/tmp/etc/passwall/'..prefix..id..'_'..p..'.json',id,p) then return true end
+    end
+    return false
+   end
    return o and (v.type or v.protocol)==o.protocol and (v.server or server.address or ""):lower()==o.address:lower()
      and tonumber(v.server_port or server.port)==tonumber(o.port)
   end
@@ -144,14 +153,23 @@ end
 function M.set(from,to,hash)
  if not valid(to) or not hash or hash~=M.fingerprint() then return end
  local c=require'uci'.cursor()
- if c:get("passwall","@global[0]","node")~=from or c:get("passwall",to)~="nodes" or
+ local current,managed=R.slot(c)
+ if current~=from or c:get("passwall",to)~="nodes" or
   c:get("passwall","@global[0]","enabled")~="1" or next(c:changes("passwall") or {}) then return end
  local sub=n.open("/var/lock/passwall_sub_rule.lock","a","600")
  if not sub or not sub:lock("tlock") then return end
+ local ok=pcall(function()
+  assert(os.execute('flock -n /var/lock/passwall.lock true >/dev/null 2>&1')==0)
+  assert(hash==M.fingerprint())
+  if managed then
+   assert(c:get('passwall','PGMain','PGAccount')==from)
+   for _,key in ipairs({'PGAI','PGAccount'})do assert(c:set('passwall','PGMain',key,to)) end
+   if c:get('passwall','PGFast','fallback_node')==from then assert(c:set('passwall','PGFast','fallback_node',to)) end
+  else assert(c:set('passwall','@global[0]','node',to)) end
+  assert(c:commit('passwall'))
+ end)
  sub:close()
- if os.execute("flock -n /var/lock/passwall.lock true >/dev/null 2>&1")~=0 then return end
- if not c:set("passwall","@global[0]","node",to) or not c:commit("passwall") then return end
- if require'uci'.cursor():get('passwall','@global[0]','node')~=to then return end
+ if not ok or R.slot(require'uci'.cursor())~=to then return end
  return M.fingerprint()
 end
 function M.restart()

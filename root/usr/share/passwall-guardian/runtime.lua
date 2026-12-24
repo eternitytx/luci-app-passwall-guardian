@@ -48,12 +48,22 @@ function M.settings()
  cfg.rev=p.rev or 0
  return cfg
 end
+-- Only manage the designated slots of a Guardian shunt.
+function M.slot(c)
+ local id=c:get('passwall','@global[0]','node')
+ if id=='PGMain' and c:get('passwall',id,'protocol')=='_shunt' and
+    c:get('passwall',id,'shunt_group')=='Guardian' then
+  return c:get('passwall',id,'PGAI'),true
+ end
+ return id,false
+end
 function M.inventory(cfg,state)
  local c=require'uci'.cursor()
  local function get(k)return c:get("passwall","@global[0]",k)end
- local id=get("node")
- local inv={nodes={},feeds={},port=tonumber(get("node_socks_port") or "1070")}
+ local id,managed=M.slot(c)
+ local inv={managed=managed,nodes={},feeds={},port=tonumber(get("node_socks_port") or "1070")}
  c:foreach("passwall","nodes",function(o)
+  if managed and (o[".name"]=="PGMain" or o[".name"]=="PGFast") then return end
   local v=C.node(o,cfg)
   if v then
    C.rate(v,state.samples[v.id] or {})

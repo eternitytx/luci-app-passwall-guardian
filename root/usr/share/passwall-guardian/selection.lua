@@ -138,35 +138,116 @@ local fastURL='https://www.gstatic.com/generate_204'
 local function eligible(v)
  return v.region=='US' or v.region=='TW' or v.region=='JP'
 end
-function M.profile(url)
- local rules=clashRules()
+-- Optional site policy stays on the router, separate from the public profile.
+local function policyRules(policy,mode,rocket)
+ local base=clashRules()
+ if not policy then return base end
+ local rules,used={},{}
+ local function put(l)
+  local id=l:match('^([^,]+,[^,]+)')
+  if not used[id] then rules[#rules+1]=l;used[id]=true end
+ end
+ local function domains(list,target)
+  for _,h in ipairs(list or {})do
+   assert(h:match('^[%w.-]+$'))
+   put('DOMAIN-SUFFIX,'..h..','..target)
+  end
+ end
+ domains(directSuffixes(),'DIRECT')
+ domains(policy.Account,'账号稳定')
+ domains(policy.AI,'OpenAI 专用')
+ domains({'iosapps.itunes.apple.com','osxapps.itunes.apple.com','store.fastly.steamstatic.com',
+  'shared.fastly.steamstatic.com','cdn.fastly.steamstatic.com'},'DIRECT')
+ domains(policy.Fast,'普通加速')
+ for _,ip in ipairs(policy.telegram or {})do
+  put((ip:find(':') and 'IP-CIDR6,' or 'IP-CIDR,')..ip..',普通加速,no-resolve')
+ end
+ local late={['apple.com']=true,['apple.com.cn']=true,cn=true}
+ for _,h in ipairs(policy.Apple or {}) do late[h]=true end
+ local function early(l)
+  local host=l:match('^DOMAIN%-SUFFIX,([^,]+),')
+  if not late[host] then put(l) end
+ end
+ for _,h in ipairs(policy.Direct or {}) do early('DOMAIN-SUFFIX,'..h..',DIRECT') end
+ for i=1,#base-2 do early(base[i]) end
+ if rocket and policy.extra then
+  for _,l in ipairs(policy.extra.rules or {}) do early(l) end
+ end
+ if mode=='direct' or mode=='proxy' then
+  domains(policy.Apple,mode=='proxy' and '普通加速' or 'DIRECT')
+ end
+ domains({'cn'},'DIRECT')
+ put('GEOIP,CN,DIRECT')
+ domains(policy.Apple,'Apple 服务')
+ domains({'apple.com.cn','apple.com'},'DIRECT')
+ put('MATCH,普通加速')
+ return rules
+end
+function M.profile(url,policy,mode)
+ local rules=policyRules(policy,mode,true)
  rules[#rules]=rules[#rules]:gsub('^MATCH,','FINAL,')
  local header='# Name the node subscription Guardian before activating this profile.\n'
- if url then
-  assert(url:match('^https://[^%s]+$'))
-  header=header..'[General]\nupdate-url = '..url..'\n\n'
+ local extra=policy and policy.extra
+ local groups,tail='',''
+ if url or extra then
+  header=header..'[General]\n'
+  if url then
+   assert(url:match('^https://[^%s]+$'))
+   header=header..'update-url = '..url..'\n'
+  end
+  if extra then
+   header=header..table.concat(extra.general,'\n')..'\n'
+   tail='\n[Host]\n'..table.concat(extra.host,'\n')..'\n\n[URL Rewrite]\n'..table.concat(extra.rewrite,'\n')..'\n'
+  end
+  header=header..'\n'
+ end
+ if policy then
+  groups='账号稳定 = fallback,Guardian,use=true,policy-regex-filter=稳定 · AI$,interval=120,timeout=5000,url='..fastURL..'\n'..
+         'Apple 服务 = select,普通加速,DIRECT,select=0\n'
+  for i,r in ipairs(rules) do rules[i]=r:gsub('^IP%-CIDR6,','IP-CIDR,') end
  end
  return header..'[Proxy Group]\n'..
   'OpenAI 专用 = fallback,Guardian,use=true,policy-regex-filter=· AI$,interval=60,timeout=5000,url='..aiURL..'\n'..
-  '普通加速 = url-test,Guardian,use=true,interval=60,timeout=5000,tolerance=20,url='..fastURL..'\n\n'..
-  '[Rule]\n'..table.concat(rules,'\n')..'\n'
+  '普通加速 = url-test,Guardian,use=true,interval=60,timeout=5000,tolerance=20,url='..fastURL..'\n'..groups..
+  '\n[Rule]\n'..table.concat(rules,'\n')..'\n'..tail
 end
-function M.render(rows,format)
+function M.render(rows,format,policy,mode)
  if #rows==0 then return end
- local names,ai,lines={},{},{}
+ local names,ai,lines,stable={},{},{},{}
+ local first,pin
+ for i,v in ipairs(rows)do
+  if eligible(v) then
+   first=first or i
+   if v.active then pin=i end
+  end
+ end
+ pin=pin or first
+ if policy and not pin then return end
  for i,v in ipairs(rows)do
   names[i]=v.proxy.name
-  if eligible(v) then ai[#ai+1]=v.proxy.name end
+  local suffix=' · 普通'
+  if eligible(v) then
+   ai[#ai+1]=v.proxy.name
+   suffix=' · AI'
+   if policy and i>=pin and #stable<3 then
+    stable[#stable+1]=v.proxy.name
+    suffix=' · 稳定 · AI'
+   end
+  end
   if format=='clash' then lines[i]=v.proxy
-  else lines[i]=v.link..enc(eligible(v) and ' · AI' or ' · 普通') end
+  else lines[i]=v.link..enc(suffix) end
  end
  if format=='clash' then
-  local body=require'luci.jsonc'.stringify({mode='rule',proxies=lines,
-   ['proxy-groups']={{name='OpenAI 专用',type='fallback',proxies=#ai>0 and ai or {'REJECT'},
+  local groups={{name='OpenAI 专用',type='fallback',proxies=#ai>0 and ai or {'REJECT'},
      url=aiURL,interval=60,lazy=false},
     {name='普通加速',type='url-test',proxies=names,tolerance=20,
-     url=fastURL,interval=60,lazy=false}},
-   rules=clashRules()})
+     url=fastURL,interval=60,lazy=false}}
+  if policy then
+   groups[3]={name='账号稳定',type='fallback',proxies=stable,url=fastURL,interval=120,lazy=false}
+   groups[4]={name='Apple 服务',type='select',proxies={'普通加速','DIRECT'}}
+  end
+  local body=require'luci.jsonc'.stringify({mode='rule',proxies=lines,
+   ['proxy-groups']=groups,rules=policyRules(policy,mode,false)})
   -- json-c escapes slashes, which some Clash YAML readers reject.
   -- Only remove that optional JSON escape; preserve literal backslashes.
   return (body:gsub('\\/', '/'))
@@ -221,7 +302,7 @@ function M.pick(R,opts,inventory,state,policy)
    if ok then
     used[v.id]=true
     v.selectedName=name
-    out[#out+1]={name=name,proxy=M.clash(o,name),region=v.region,score=v.score,ms=v.ms,good=v.good,n=v.n,at=at,link=link}
+    out[#out+1]={active=inv.active and inv.active.id==v.id,name=name,proxy=M.clash(o,name),region=v.region,score=v.score,ms=v.ms,good=v.good,n=v.n,at=at,link=link}
     if not all and #out>=opts.count then break end
    end
   end
@@ -267,6 +348,10 @@ function M.manage(R,action,p)
  local lock=assert(R.lock('feed'))
  local cfg=M.options(R)
  if action=='save' then
+  if p.apple then
+   assert(p.apple=='auto' or p.apple=='direct' or p.apple=='proxy')
+   cfg.apple=p.apple
+  end
   if p.all~=nil then assert(type(p.all)=='boolean');cfg.all=p.all end
   for k,v in pairs({score=100,minimum=30,count=50})do
    local x=p[k];assert(type(x)=='number' and x%1==0 and x>=1 and x<=v);cfg[k]=x
@@ -281,6 +366,7 @@ function M.manage(R,action,p)
  local rows,issue=M.pick(R,cfg)
  for _,v in ipairs(rows) do v.link=nil;v.proxy=nil end
  return {endpoint=R.load("/etc/passwall-guardian-endpoint.json",{}).url,enabled=cfg.key~=nil,key=(action=='rotate' or action=='show') and cfg.key or nil,
+  advanced=require'nixio.fs'.access('/etc/passwall-guardian-routing.json') and true or false,apple=cfg.apple or 'auto',
   all=cfg.all==true,count=cfg.count,score=cfg.score,minimum=cfg.minimum,rows=rows,issue=issue}
 end
 return M
