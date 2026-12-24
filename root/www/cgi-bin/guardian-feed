@@ -14,12 +14,15 @@ local function serve()
  local file='/etc/passwall-guardian-routing.json'
  local policy
  if require'nixio.fs'.access(file) then policy=assert(R.load(file)) end
- if format=='profile' then return '200 OK',M.profile(ep.url..'?format=profile&key='..key,policy,cfg.apple) end
+ if format=='profile' then return '200 OK','# EternityX\n'..M.profile(ep.url..'?format=profile&key='..key,policy,cfg.apple),'profile' end
  local body=M.render(M.pick(R,cfg),format,policy,cfg.apple)
  if not body then return '503 Service Unavailable','No eligible nodes' end
  return '200 OK',body
 end
-local ok,status,body=pcall(serve)
+local ok,status,body,kind=pcall(serve)
+if ok and status=='200 OK' and kind=='profile' then
+ io.write('Content-Disposition: attachment; filename="EternityX.conf"\r\nProfile-Title: EternityX\r\n')
+end
 if not ok or not status then status,body='404 Not Found','Not found' end
 if ok and status=='200 OK' then io.write('Profile-Update-Interval: 1\r\n') end
 io.write('Status: ',status,'\r\nContent-Type: text/plain; charset=utf-8\r\nCache-Control: private, no-store\r\nReferrer-Policy: no-referrer\r\nX-Content-Type-Options: nosniff\r\n\r\n',body)
