@@ -65,6 +65,30 @@ function M.clash(o,name)
  end
  return x
 end
+-- Keep the portable profile independent of private PassWall lists and URLs.
+local function clashRules()
+ local rules={}
+ local function add(kind,items,target)
+  for item in items:gmatch('%S+') do
+   rules[#rules+1]=kind..','..item..','..target
+  end
+ end
+ add('DOMAIN-SUFFIX','localhost local lan home.arpa','DIRECT')
+ add('IP-CIDR','0.0.0.0/8 10.0.0.0/8 100.64.0.0/10 127.0.0.0/8 169.254.0.0/16 172.16.0.0/12 192.168.0.0/16 224.0.0.0/4','DIRECT,no-resolve')
+ add('IP-CIDR6','::1/128 fc00::/7 fe80::/10 ff00::/8','DIRECT,no-resolve')
+ add('DOMAIN-SUFFIX','chatgpt.com openai.com oaistatic.com oaiusercontent.com oaistatsig.com','OpenAI')
+ -- Download and static asset exceptions precede the Steam store rule.
+ add('DOMAIN-SUFFIX',[[steamcontent.com dl.steam.clngaa.com dl.steam.ksyna.com
+  store.fastly.steamstatic.com shared.fastly.steamstatic.com cdn.fastly.steamstatic.com]],'DIRECT')
+ add('DOMAIN-SUFFIX',[[google.com googleapis.cn googleapis.com gstatic.com googleusercontent.com
+  youtube.com youtu.be ytimg.com googlevideo.com github.com githubusercontent.com githubassets.com
+  steampowered.com steamcommunity.com steamstatic.com]],'境外代理')
+ add('DOMAIN-SUFFIX',[[cn baidu.com qq.com weixin.com taobao.com tmall.com jd.com alipay.com
+  bilibili.com hdslb.com 163.com douyin.com zhihu.com aliyun.com alicdn.com mi.com]],'DIRECT')
+ rules[#rules+1]='GEOIP,CN,DIRECT'
+ rules[#rules+1]='MATCH,境外代理'
+ return rules
+end
 function M.render(rows,format)
  if #rows==0 then return end
  local names,lines={},{}
@@ -73,10 +97,10 @@ function M.render(rows,format)
   lines[i]=format=='clash' and v.proxy or v.link
  end
  if format=='clash' then
-  local body=require'luci.jsonc'.stringify({proxies=lines,
-   ['proxy-groups']={{name='OpenAI',type='select',proxies=names}},
-   rules={'DOMAIN-SUFFIX,chatgpt.com,OpenAI','DOMAIN-SUFFIX,openai.com,OpenAI',
-    'DOMAIN-SUFFIX,oaistatic.com,OpenAI','DOMAIN-SUFFIX,oaiusercontent.com,OpenAI','MATCH,DIRECT'}})
+  local body=require'luci.jsonc'.stringify({mode='rule',proxies=lines,
+   ['proxy-groups']={{name='OpenAI',type='select',proxies=names},
+                     {name='境外代理',type='select',proxies={unpack(names)}}},
+   rules=clashRules()})
   -- json-c escapes slashes, which some Clash YAML readers reject.
   -- Only remove that optional JSON escape; preserve literal backslashes.
   return (body:gsub('\\/', '/'))
