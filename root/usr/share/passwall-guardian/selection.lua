@@ -96,13 +96,13 @@ local function clashRules()
  add('DOMAIN-SUFFIX','localhost local lan home.arpa','DIRECT')
  add('IP-CIDR','0.0.0.0/8 10.0.0.0/8 100.64.0.0/10 127.0.0.0/8 169.254.0.0/16 172.16.0.0/12 192.168.0.0/16 224.0.0.0/4','DIRECT,no-resolve')
  add('IP-CIDR6','::1/128 fc00::/7 fe80::/10 ff00::/8','DIRECT,no-resolve')
- add('DOMAIN-SUFFIX','chatgpt.com openai.com oaistatic.com oaiusercontent.com oaistatsig.com','自动优选')
+ add('DOMAIN-SUFFIX','chatgpt.com openai.com oaistatic.com oaiusercontent.com oaistatsig.com openai.org chat.com','OpenAI 专用')
  -- Download and static asset exceptions precede the Steam store rule.
  add('DOMAIN-SUFFIX',[[steamcontent.com dl.steam.clngaa.com dl.steam.ksyna.com
   store.fastly.steamstatic.com shared.fastly.steamstatic.com cdn.fastly.steamstatic.com]],'DIRECT')
  add('DOMAIN-SUFFIX',[[google.com googleapis.cn googleapis.com gstatic.com googleusercontent.com
   youtube.com youtu.be ytimg.com googlevideo.com github.com githubusercontent.com githubassets.com
-  steampowered.com steamcommunity.com steamstatic.com]],'自动优选')
+  steampowered.com steamcommunity.com steamstatic.com]],'普通加速')
  -- Match the site's own assets even when a CDN answers with a non-CN IP.
  add('DOMAIN-SUFFIX',[[cn xn--fiqs8s xn--fiqz9s
   baidu.com bdstatic.com bdimg.com bcebos.com baidubce.com baidupcs.com baidustatic.com hao123.com
@@ -130,27 +130,42 @@ local function clashRules()
   gitcode.com oschina.net juejin.im yuque.com deepseek.com kimi.com
   360.com 360safe.com 360kuai.com szfw.org]],'DIRECT')
  rules[#rules+1]='GEOIP,CN,DIRECT'
- rules[#rules+1]='MATCH,自动优选'
+ rules[#rules+1]='MATCH,普通加速'
  return rules
 end
-function M.profile()
+local aiURL='https://chatgpt.com/robots.txt'
+local fastURL='https://www.gstatic.com/generate_204'
+local function eligible(v)
+ return v.region=='US' or v.region=='TW' or v.region=='JP'
+end
+function M.profile(url)
  local rules=clashRules()
  rules[#rules]=rules[#rules]:gsub('^MATCH,','FINAL,')
- return '# Name the node subscription Guardian before activating this profile.\n'..
-  '[Proxy Group]\n自动优选 = fallback,Guardian,use=true,interval=60,timeout=5000,url=https://www.gstatic.com/generate_204\n\n'..
+ local header='# Name the node subscription Guardian before activating this profile.\n'
+ if url then
+  assert(url:match('^https://[^%s]+$'))
+  header=header..'[General]\nupdate-url = '..url..'\n\n'
+ end
+ return header..'[Proxy Group]\n'..
+  'OpenAI 专用 = fallback,Guardian,use=true,policy-regex-filter=· AI$,interval=60,timeout=5000,url='..aiURL..'\n'..
+  '普通加速 = url-test,Guardian,use=true,interval=60,timeout=5000,tolerance=20,url='..fastURL..'\n\n'..
   '[Rule]\n'..table.concat(rules,'\n')..'\n'
 end
 function M.render(rows,format)
  if #rows==0 then return end
- local names,lines={},{}
+ local names,ai,lines={},{},{}
  for i,v in ipairs(rows)do
   names[i]=v.proxy.name
-  lines[i]=format=='clash' and v.proxy or v.link
+  if eligible(v) then ai[#ai+1]=v.proxy.name end
+  if format=='clash' then lines[i]=v.proxy
+  else lines[i]=v.link..enc(eligible(v) and ' · AI' or ' · 普通') end
  end
  if format=='clash' then
   local body=require'luci.jsonc'.stringify({mode='rule',proxies=lines,
-   ['proxy-groups']={{name='自动优选',type='fallback',proxies=names,
-     url='https://www.gstatic.com/generate_204',interval=60,lazy=false}},
+   ['proxy-groups']={{name='OpenAI 专用',type='fallback',proxies=#ai>0 and ai or {'REJECT'},
+     url=aiURL,interval=60,lazy=false},
+    {name='普通加速',type='url-test',proxies=names,tolerance=20,
+     url=fastURL,interval=60,lazy=false}},
    rules=clashRules()})
   -- json-c escapes slashes, which some Clash YAML readers reject.
   -- Only remove that optional JSON escape; preserve literal backslashes.
@@ -195,6 +210,7 @@ function M.pick(R,opts,inventory,state,policy)
  M.rank(R,inv,s,cfg)
  local c=require'uci'.cursor()
  local out={}
+ local used={}
  for _,v in ipairs(inv.nodes)do
   local at=s.checked and s.checked[v.id]
   if all or (at and at<=now and now-at<=3600 and v.supported and not v.excluded and not v.paid
@@ -203,9 +219,42 @@ function M.pick(R,opts,inventory,state,policy)
    local name=v.label:gsub('^%d+ ',tostring(#out+1)..' ')
    local ok,link=pcall(M.uri,o,name)
    if ok then
+    used[v.id]=true
     v.selectedName=name
     out[#out+1]={name=name,proxy=M.clash(o,name),region=v.region,score=v.score,ms=v.ms,good=v.good,n=v.n,at=at,link=link}
     if not all and #out>=opts.count then break end
+   end
+  end
+ end
+ if opts.hkExtra==true and not all and #out>0 then
+  local cache=R.load(R.run..'/relay-speed.json',{})
+  if cache and cache.at and now-cache.at>=0 and now-cache.at<1800 then
+   local policy={}
+   for k,v in pairs(cfg) do policy[k]=v end
+   policy.allowedRegions='HK'
+   local hk={}
+   for _,v in ipairs(inv.nodes) do
+    local ms=(cache.results or {})[v.id]
+    if v.region=='HK' and not used[v.id] and type(ms)=='number' and ms>=0 then
+     local o=c:get_all('passwall',v.id)
+     local item=o and R.core.node(o,policy)
+     if item and item.region=='HK' and item.supported and not item.excluded and not item.paid then
+      hk[#hk+1]={v=v,o=o,ms=ms}
+     end
+    end
+   end
+   table.sort(hk,function(a,b) if a.ms==b.ms then return a.v.id<b.v.id end return a.ms<b.ms end)
+   local added=0
+   for _,x in ipairs(hk)do
+    local v=x.v
+    local name=table.concat({#out+1,v.name,x.ms..'ms',v.provider or ''},' '):gsub('%c',' ')
+    local ok,link=pcall(M.uri,x.o,name)
+    if ok then
+     v.selectedName=name
+     out[#out+1]={name=name,proxy=M.clash(x.o,name),region='HK',ms=x.ms,good=1,n=1,at=cache.at,link=link,extra=true}
+     added=added+1
+     if added==5 then break end
+    end
    end
   end
  end

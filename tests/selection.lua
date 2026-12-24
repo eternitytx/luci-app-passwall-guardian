@@ -11,13 +11,14 @@ for _,p in ipairs({'shadowsocks','trojan','vless','hysteria2'}) do
  elseif p~='shadowsocks' then assert(link:find('a%%20%%26%%2B%%40b@')) end
  rows[#rows+1]={link=link,proxy=x}
 end
+rows[1].region='TW';rows[2].region='HK';rows[3].region='SG';rows[4].region='JP'
 local clash=M.render(rows,'clash')
 assert(not clash:find('\\/',1,true))
 local parsed=require'luci.jsonc'.parse(clash)
 assert(#parsed.proxies==4 and parsed.proxies[3]['xhttp-opts'].path=='/path?x=2')
 local special='US / "test" \\ / 示例'
 local secret='a\\/b+c=='
-local sample={{proxy={name=special,password=secret}}}
+local sample={{region='US',proxy={name=special,password=secret}}}
 local decoded=require'luci.jsonc'.parse(M.render(sample,'clash'))
 assert(decoded.proxies[1].password==secret and decoded.proxies[1].name==special)
 assert(decoded['proxy-groups'][1].proxies[1]==special)
@@ -59,20 +60,34 @@ assert(sorted[8].score<=sorted[1].score)
 print('Full inventory, ties and unscored labels passed')
 assert(parsed.mode=='rule')
 local groups=parsed['proxy-groups']
-assert(#groups==1 and groups[1].name=='自动优选' and groups[1].type=='fallback')
-assert(groups[1].interval==60 and #groups[1].proxies==#rows)
-for i,row in ipairs(rows) do assert(groups[1].proxies[i]==row.proxy.name) end
+assert(#groups==2 and groups[1].name=='OpenAI 专用' and groups[1].type=='fallback')
+assert(groups[2].name=='普通加速' and groups[2].type=='url-test')
+assert(#groups[1].proxies==2 and groups[1].proxies[1]==rows[1].proxy.name and groups[1].proxies[2]==rows[4].proxy.name)
+local links=require'nixio'.bin.b64decode(M.render(rows,'rocket'))
+local idx=0
+for link in links:gmatch('[^\n]+') do
+ idx=idx+1
+ assert((link:sub(-5)=='%20AI')==(idx==1 or idx==4))
+end
+assert(idx==4)
+local limited=require'luci.jsonc'.parse(M.render({rows[2],rows[3]},'clash'))
+assert(limited['proxy-groups'][1].proxies[1]=='REJECT')
+local live=M.profile('https://example.org/config')
+assert(live:find('update-url = https://example.org/config',1,true))
+assert(live:find('policy-regex-filter=· AI$',1,true))
+assert(groups[1].interval==60 and #groups[2].proxies==#rows)
+for i,row in ipairs(rows) do assert(groups[2].proxies[i]==row.proxy.name) end
 local function route(host)
  for _,rule in ipairs(parsed.rules) do
   local name,target=rule:match('^DOMAIN%-SUFFIX,([^,]+),(.+)$')
   if name and (name==host or host:sub(-#name-1)=='.'..name) then return target end
  end
 end
-assert(route('api.openai.com')=='自动优选' and route('chatgpt.com')=='自动优选')
-assert(route('www.googleapis.cn')=='自动优选' and route('www.example.cn')=='DIRECT')
-assert(route('store.steampowered.com')=='自动优选' and route('store.fastly.steamstatic.com')=='DIRECT')
-assert(route('www.youtube.com')=='自动优选' and route('github.com')=='自动优选')
-assert(parsed.rules[#parsed.rules-1]=='GEOIP,CN,DIRECT' and parsed.rules[#parsed.rules]=='MATCH,自动优选')
+assert(route('api.openai.com')=='OpenAI 专用' and route('chatgpt.com')=='OpenAI 专用')
+assert(route('www.googleapis.cn')=='普通加速' and route('www.example.cn')=='DIRECT')
+assert(route('store.steampowered.com')=='普通加速' and route('store.fastly.steamstatic.com')=='DIRECT')
+assert(route('www.youtube.com')=='普通加速' and route('github.com')=='普通加速')
+assert(parsed.rules[#parsed.rules-1]=='GEOIP,CN,DIRECT' and parsed.rules[#parsed.rules]=='MATCH,普通加速')
 for host in ('img10.360buyimg.com www.jdpay.com i.alipayobjects.com img.alicdn.com i0.hdslb.com www.baidu.com static.zhimg.com www.douyincdn.com sns.xhscdn.com res.wx.qq.com www.deepseek.com router.lan'):gmatch('%S+') do
  assert(route(host)=='DIRECT',host)
 end
@@ -90,6 +105,6 @@ local data=require'luci.jsonc'.parse(M.render(rows,'clash'))
 io.open=original
 assert(data.rules[1]=='DOMAIN-SUFFIX,host.example,DIRECT' and data.rules[2]=='DOMAIN-SUFFIX,localhost,DIRECT')
 assert(not profile:find('bad.example',1,true) and not profile:find('key=',1,true))
-data.rules[#data.rules]='FINAL,自动优选'
+data.rules[#data.rules]='FINAL,普通加速'
 assert(profile:match('%[Rule%]\n(.*)')==table.concat(data.rules,'\n')..'\n')
 print('Private rule filtering and profile parity passed')

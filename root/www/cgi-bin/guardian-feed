@@ -11,11 +11,12 @@ local function serve()
  if not ep.proxy or ep.proxy~=env('REMOTE_ADDR') or env('SERVER_ADDR')~=ep.bind then return end
  local cfg=M.options(R)
  if cfg.key~=key then return end
- if format=='profile' then return '200 OK',M.profile() end
+ if format=='profile' then return '200 OK',M.profile(ep.url..'?format=profile&key='..key) end
  local body=M.render(M.pick(R,cfg),format)
  if not body then return '503 Service Unavailable','No eligible nodes' end
  return '200 OK',body
 end
 local ok,status,body=pcall(serve)
 if not ok or not status then status,body='404 Not Found','Not found' end
+if ok and status=='200 OK' then io.write('Profile-Update-Interval: 1\r\n') end
 io.write('Status: ',status,'\r\nContent-Type: text/plain; charset=utf-8\r\nCache-Control: private, no-store\r\nReferrer-Policy: no-referrer\r\nX-Content-Type-Options: nosniff\r\n\r\n',body)

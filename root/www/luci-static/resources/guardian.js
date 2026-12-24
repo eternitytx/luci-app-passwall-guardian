@@ -262,9 +262,10 @@ async function updateFeed(action='view'){
    '<div id="pg-filters" '+(f.all?'hidden':'')+'><div class="pg-grid">'+field('score',t('最低评分','Minimum score'),100)+field('minimum',t('最少检测次数','Minimum samples'),30)+field('count',t('最多节点数','Node limit'),50)+'</div></div>'+
    btn('save',t('保存筛选条件','Save filters'))+
    note(f.all?t('包含未测速、未通过及高倍率节点。未评分的排在末尾。','Includes untested, failed and metered nodes. Unrated nodes appear last.'):t('按评分从高到低排列。仅保留最近一小时内末次检测通过的普通节点。客户端更新订阅时获取最新名单。','Highest scores first. Only regular nodes passing their latest check within one hour. Refresh the client subscription to update.'))+
+   note(t('OpenAI 专用按评分回退，仅使用美国、日本和台湾节点。普通加速按延迟选路，可额外加入最多 5 个香港节点。小火箭请更新节点及远程配置。','OpenAI uses ranked US, JP and TW nodes. General traffic uses latency tests with up to 5 extra HK nodes. Refresh both Shadowrocket nodes and profile.'))+
    (f.issue?note(f.issue==='targets'?t('请同时检测 chatgpt.com 和 openai.com。','Monitor both chatgpt.com and openai.com.'):t('等待下一轮有效检测。','Waiting for fresh checks.')):'')+
    '<div class="pg-top"><b>'+t('订阅名单','Selected nodes')+' · '+rows.length+'</b>'+btn('view',t('刷新名单','Refresh'))+'</div>'+
-   (rows.length?rows.map(v=>row(v.name,v.region,v.good+'/'+v.n+' · '+(v.ms==null?'—':v.ms+' ms')+' · '+fmt(v.at))).join(''):
+   (rows.length?rows.map(v=>row(v.name,v.region,(v.extra?t('普通组测速','Speed test'):v.good+'/'+v.n)+' · '+(v.ms==null?'—':v.ms+' ms')+' · '+fmt(v.at))).join(''):
     note(t('暂无符合条件的节点，订阅暂时返回 503，避免清空客户端。','No matches. Returning 503 instead of an empty subscription.')));
   if(f.key&&f.endpoint){
    for(const [type,title] of [['rocket',t('小火箭节点（订阅备注填 Guardian）','Shadowrocket nodes (name it Guardian)')],['profile',t('小火箭配置（在配置页导入）','Shadowrocket profile')],['clash','Clash / Mihomo']]){

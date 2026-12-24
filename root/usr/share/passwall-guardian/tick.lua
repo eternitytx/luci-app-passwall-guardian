@@ -29,5 +29,12 @@ local ok=pcall(tick,cfg,state,inv,job)
 state.error=not ok
 state.updated=os.time()
 R.write(R.run.."/state",state)
+local feed=R.load('/etc/passwall-guardian-feed.json',{}) or {}
+if feed.hkExtra and feed.key and not feed.all then
+ local stamp=R.load(R.run..'/relay-speed.json',{}) or {}
+ if os.time()-(stamp.at or 0)>=900 or stamp.at and stamp.at>os.time() then
+  os.execute('lua /usr/share/passwall-guardian/speed.lua </dev/null >/dev/null 2>&1 &')
+ end
+end
 lock:close()
 print(cfg.interval)
