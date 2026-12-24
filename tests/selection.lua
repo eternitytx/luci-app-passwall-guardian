@@ -59,17 +59,22 @@ assert(sorted[8].score<=sorted[1].score)
 print('Full inventory, ties and unscored labels passed')
 assert(parsed.mode=='rule')
 local groups=parsed['proxy-groups']
-assert(groups[1].name=='OpenAI' and groups[2].name=='境外代理')
-assert(#groups[2].proxies==#rows)
+assert(#groups==1 and groups[1].name=='自动优选' and groups[1].type=='fallback')
+assert(groups[1].interval==60 and #groups[1].proxies==#rows)
+for i,row in ipairs(rows) do assert(groups[1].proxies[i]==row.proxy.name) end
 local function route(host)
  for _,rule in ipairs(parsed.rules) do
   local name,target=rule:match('^DOMAIN%-SUFFIX,([^,]+),(.+)$')
   if name and (name==host or host:sub(-#name-1)=='.'..name) then return target end
  end
 end
-assert(route('api.openai.com')=='OpenAI' and route('chatgpt.com')=='OpenAI')
-assert(route('www.googleapis.cn')=='境外代理' and route('www.example.cn')=='DIRECT')
-assert(route('store.steampowered.com')=='境外代理' and route('store.fastly.steamstatic.com')=='DIRECT')
-assert(route('www.youtube.com')=='境外代理' and route('github.com')=='境外代理')
-assert(parsed.rules[#parsed.rules-1]=='GEOIP,CN,DIRECT' and parsed.rules[#parsed.rules]=='MATCH,境外代理')
+assert(route('api.openai.com')=='自动优选' and route('chatgpt.com')=='自动优选')
+assert(route('www.googleapis.cn')=='自动优选' and route('www.example.cn')=='DIRECT')
+assert(route('store.steampowered.com')=='自动优选' and route('store.fastly.steamstatic.com')=='DIRECT')
+assert(route('www.youtube.com')=='自动优选' and route('github.com')=='自动优选')
+assert(parsed.rules[#parsed.rules-1]=='GEOIP,CN,DIRECT' and parsed.rules[#parsed.rules]=='MATCH,自动优选')
+for host in ('img10.360buyimg.com www.jdpay.com i.alipayobjects.com img.alicdn.com i0.hdslb.com www.baidu.com static.zhimg.com www.douyincdn.com sns.xhscdn.com res.wx.qq.com www.deepseek.com router.lan'):gmatch('%S+') do
+ assert(route(host)=='DIRECT',host)
+end
+assert(not route('notjd.com') and not route('jd.com.example.org'))
 print('Clash split routing passed')

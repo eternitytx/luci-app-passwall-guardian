@@ -76,17 +76,41 @@ local function clashRules()
  add('DOMAIN-SUFFIX','localhost local lan home.arpa','DIRECT')
  add('IP-CIDR','0.0.0.0/8 10.0.0.0/8 100.64.0.0/10 127.0.0.0/8 169.254.0.0/16 172.16.0.0/12 192.168.0.0/16 224.0.0.0/4','DIRECT,no-resolve')
  add('IP-CIDR6','::1/128 fc00::/7 fe80::/10 ff00::/8','DIRECT,no-resolve')
- add('DOMAIN-SUFFIX','chatgpt.com openai.com oaistatic.com oaiusercontent.com oaistatsig.com','OpenAI')
+ add('DOMAIN-SUFFIX','chatgpt.com openai.com oaistatic.com oaiusercontent.com oaistatsig.com','自动优选')
  -- Download and static asset exceptions precede the Steam store rule.
  add('DOMAIN-SUFFIX',[[steamcontent.com dl.steam.clngaa.com dl.steam.ksyna.com
   store.fastly.steamstatic.com shared.fastly.steamstatic.com cdn.fastly.steamstatic.com]],'DIRECT')
  add('DOMAIN-SUFFIX',[[google.com googleapis.cn googleapis.com gstatic.com googleusercontent.com
   youtube.com youtu.be ytimg.com googlevideo.com github.com githubusercontent.com githubassets.com
-  steampowered.com steamcommunity.com steamstatic.com]],'境外代理')
- add('DOMAIN-SUFFIX',[[cn baidu.com qq.com weixin.com taobao.com tmall.com jd.com alipay.com
-  bilibili.com hdslb.com 163.com douyin.com zhihu.com aliyun.com alicdn.com mi.com]],'DIRECT')
+  steampowered.com steamcommunity.com steamstatic.com]],'自动优选')
+ -- Match the site's own assets even when a CDN answers with a non-CN IP.
+ add('DOMAIN-SUFFIX',[[cn xn--fiqs8s xn--fiqz9s
+  baidu.com bdstatic.com bdimg.com bcebos.com baidubce.com baidupcs.com baidustatic.com hao123.com
+  qq.com qqmail.com gtimg.com tencent.com weixin.com wechat.com
+  myqcloud.com qcloud.com dnspod.com doh.pub dot.pub tencentcloud.com tencentmeeting.com weiyun.com
+  taobao.com tmall.com tmall.hk alibaba.com 1688.com alicdn.com taobaocdn.com
+  alipay.com alipayobjects.com alipaydns.com antgroup.com aliyun.com aliyuncs.com aliyundrive.com
+  alipan.com alidns.com dingtalk.com dingding.xin ele.me amap.com autonavicdn.com liangxinyao.com tao.co
+  jd.com jd.hk jingdong.com 360buy.com 360buyimg.com jdpay.com jdcloud.com jdcloudcdn.com
+  pinduoduo.com yangkeduo.com pddpic.com vip.com suning.com meituan.com dianping.com meituan.net
+  bilibili.com bilivideo.com bilibili.tv hdslb.com biliapi.net biliapi.com b23.tv
+  douyin.com douyincdn.com douyinpic.com douyinvod.com douyinstatic.com douyinliving.com
+  bytedance.com byteimg.com bytetos.com ibytedapm.com snssdk.com toutiao.com
+  toutiaoimg.com ixigua.com pstatp.com feishucdn.com volcengine.com volces.com doubao.com
+  xiaohongshu.com xhslink.com xhscdn.com xiaohongshu.net kuaishou.com gifshow.com kwaicdn.com
+  zhihu.com zhimg.com zhihuishu.com weibo.com sina.com sohu.com sogou.com soso.com
+  163.com 126.com 126.net 163yun.com netease.com 163mail.com 139.com youdao.com
+  iqiyi.com qiyi.com qiyipic.com youku.com ykimg.com mgtv.com hunantv.com douyu.com
+  huya.com msstatic.com kugou.com ximalaya.com xmcdn.com
+  mi.com xiaomi.com miui.com mi-img.com mipay.com huawei.com hihonor.com hicloud.com
+  huaweicloud.com dbankcdn.com oppo.com vivo.com
+  ctrip.com qunar.com didichuxing.com didiglobal.com sf-express.com
+  eastmoney.com cmbchina.com abchina.com bankcomm.com ccb.com unionpay.com
+  10010.com kingsoft.com csdn.net gitee.com
+  gitcode.com oschina.net juejin.im yuque.com deepseek.com kimi.com
+  360.com 360safe.com 360kuai.com szfw.org]],'DIRECT')
  rules[#rules+1]='GEOIP,CN,DIRECT'
- rules[#rules+1]='MATCH,境外代理'
+ rules[#rules+1]='MATCH,自动优选'
  return rules
 end
 function M.render(rows,format)
@@ -98,8 +122,8 @@ function M.render(rows,format)
  end
  if format=='clash' then
   local body=require'luci.jsonc'.stringify({mode='rule',proxies=lines,
-   ['proxy-groups']={{name='OpenAI',type='select',proxies=names},
-                     {name='境外代理',type='select',proxies={unpack(names)}}},
+   ['proxy-groups']={{name='自动优选',type='fallback',proxies=names,
+     url='https://www.gstatic.com/generate_204',interval=60,lazy=false}},
    rules=clashRules()})
   -- json-c escapes slashes, which some Clash YAML readers reject.
   -- Only remove that optional JSON escape; preserve literal backslashes.
