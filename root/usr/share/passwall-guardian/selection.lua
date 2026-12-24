@@ -66,6 +66,25 @@ function M.clash(o,name)
  return x
 end
 -- Keep the portable profile independent of private PassWall lists and URLs.
+-- Import only explicitly shared DNS suffixes, never raw router rules or URLs.
+local function directSuffixes()
+ local list,seen={},{}
+ local file=io.open('/etc/passwall-guardian-direct.list','r')
+ if not file then return list end
+ for line in file:lines() do
+  local d=line:lower():match('^%s*([a-z0-9.-]+)%s*$')
+  if d and #d<=253 and d:match('^[a-z0-9].*%.[a-z]+$') and
+     not d:find('..',1,true) and not seen[d] then
+   local valid=true
+   for label in d:gmatch('[^.]+') do
+    if #label>63 or label:match('^%-') or label:match('%-$') then valid=false end
+   end
+   if valid then list[#list+1]=d;seen[d]=true end
+  end
+ end
+ file:close()
+ return list
+end
 local function clashRules()
  local rules={}
  local function add(kind,items,target)
@@ -73,6 +92,7 @@ local function clashRules()
    rules[#rules+1]=kind..','..item..','..target
   end
  end
+ add('DOMAIN-SUFFIX',table.concat(directSuffixes(),' '),'DIRECT')
  add('DOMAIN-SUFFIX','localhost local lan home.arpa','DIRECT')
  add('IP-CIDR','0.0.0.0/8 10.0.0.0/8 100.64.0.0/10 127.0.0.0/8 169.254.0.0/16 172.16.0.0/12 192.168.0.0/16 224.0.0.0/4','DIRECT,no-resolve')
  add('IP-CIDR6','::1/128 fc00::/7 fe80::/10 ff00::/8','DIRECT,no-resolve')
@@ -112,6 +132,13 @@ local function clashRules()
  rules[#rules+1]='GEOIP,CN,DIRECT'
  rules[#rules+1]='MATCH,自动优选'
  return rules
+end
+function M.profile()
+ local rules=clashRules()
+ rules[#rules]=rules[#rules]:gsub('^MATCH,','FINAL,')
+ return '# Name the node subscription Guardian before activating this profile.\n'..
+  '[Proxy Group]\n自动优选 = fallback,Guardian,use=true,interval=60,timeout=5000,url=https://www.gstatic.com/generate_204\n\n'..
+  '[Rule]\n'..table.concat(rules,'\n')..'\n'
 end
 function M.render(rows,format)
  if #rows==0 then return end

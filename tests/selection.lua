@@ -78,3 +78,18 @@ for host in ('img10.360buyimg.com www.jdpay.com i.alipayobjects.com img.alicdn.c
 end
 assert(not route('notjd.com') and not route('jd.com.example.org'))
 print('Clash split routing passed')
+local original=io.open
+io.open=function(path,mode)
+ if path~='/etc/passwall-guardian-direct.list' then return original(path,mode) end
+ local lines={'Host.Example','host.example','invalid.example/path?key=value','bad..example','-bad.example','bad.example,PROXY','https://bad.example','com'}
+ local i=0
+ return {lines=function()return function()i=i+1;return lines[i] end end,close=function() end}
+end
+local profile=M.profile()
+local data=require'luci.jsonc'.parse(M.render(rows,'clash'))
+io.open=original
+assert(data.rules[1]=='DOMAIN-SUFFIX,host.example,DIRECT' and data.rules[2]=='DOMAIN-SUFFIX,localhost,DIRECT')
+assert(not profile:find('bad.example',1,true) and not profile:find('key=',1,true))
+data.rules[#data.rules]='FINAL,自动优选'
+assert(profile:match('%[Rule%]\n(.*)')==table.concat(data.rules,'\n')..'\n')
+print('Private rule filtering and profile parity passed')

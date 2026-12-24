@@ -267,7 +267,7 @@ async function updateFeed(action='view'){
    (rows.length?rows.map(v=>row(v.name,v.region,v.good+'/'+v.n+' · '+(v.ms==null?'—':v.ms+' ms')+' · '+fmt(v.at))).join(''):
     note(t('暂无符合条件的节点，订阅暂时返回 503，避免清空客户端。','No matches. Returning 503 instead of an empty subscription.')));
   if(f.key&&f.endpoint){
-   for(const [type,title] of [['rocket','Shadowrocket'],['clash','Clash / Mihomo']]){
+   for(const [type,title] of [['rocket',t('小火箭节点（订阅备注填 Guardian）','Shadowrocket nodes (name it Guardian)')],['profile',t('小火箭配置（在配置页导入）','Shadowrocket profile')],['clash','Clash / Mihomo']]){
     const label=document.createElement('label'),input=document.createElement('input');
     label.textContent=title;input.readOnly=true;input.autocomplete='off';
     input.value=f.endpoint+'?format='+type+'&key='+f.key;

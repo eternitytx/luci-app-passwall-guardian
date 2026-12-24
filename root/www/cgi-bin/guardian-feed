@@ -3,7 +3,7 @@ local env=os.getenv
 local function serve()
  if env('REQUEST_METHOD')~='GET' then return end
  local format,key=(env('QUERY_STRING') or ''):match('^format=(%a+)&key=([0-9a-f]+)$')
- if format~='clash' and format~='rocket' then return end
+ if format~='clash' and format~='rocket' and format~='profile' then return end
  if not key or #key~=64 then return end
  local R=dofile('/usr/share/passwall-guardian/runtime.lua')
  local M=dofile(R.base..'/selection.lua')
@@ -11,6 +11,7 @@ local function serve()
  if not ep.proxy or ep.proxy~=env('REMOTE_ADDR') or env('SERVER_ADDR')~=ep.bind then return end
  local cfg=M.options(R)
  if cfg.key~=key then return end
+ if format=='profile' then return '200 OK',M.profile() end
  local body=M.render(M.pick(R,cfg),format)
  if not body then return '503 Service Unavailable','No eligible nodes' end
  return '200 OK',body
