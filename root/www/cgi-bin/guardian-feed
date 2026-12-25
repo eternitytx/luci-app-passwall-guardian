@@ -3,7 +3,7 @@ local env=os.getenv
 local function serve()
  if env('REQUEST_METHOD')~='GET' then return end
  local format,key=(env('QUERY_STRING') or ''):match('^format=(%a+)&key=([0-9a-f]+)$')
- if format~='clash' and format~='rocket' and format~='profile' then return end
+ if format~='clash' and format~='rocket' and format~='profile' and format~='tailscale' then return end
  if not key or #key~=64 then return end
  local R=dofile('/usr/share/passwall-guardian/runtime.lua')
  local M=dofile(R.base..'/selection.lua')
@@ -15,6 +15,13 @@ local function serve()
  local policy
  if require'nixio.fs'.access(file) then policy=assert(R.load(file)) end
  if format=='profile' then return '200 OK','# EternityX\n'..M.profile(ep.url..'?format=profile&key='..key,policy,cfg.apple),'profile' end
+ if format=='tailscale' then
+  local overlay=R.load('/etc/passwall-guardian-tailnet.json',{})
+  if not overlay.rules or #overlay.rules==0 then return end
+  local profile=M.profile(ep.url..'?format=tailscale&key='..key,policy,cfg.apple)
+  local apply=dofile(R.base..'/tailnet.lua')
+  return '200 OK',apply(profile,overlay),'tailscale'
+ end
  local body=M.render(M.pick(R,cfg),format,policy,cfg.apple)
  if not body then return '503 Service Unavailable','No eligible nodes' end
  return '200 OK',body
@@ -22,6 +29,9 @@ end
 local ok,status,body,kind=pcall(serve)
 if ok and status=='200 OK' and kind=='profile' then
  io.write('Content-Disposition: attachment; filename="EternityX.conf"\r\nProfile-Title: EternityX\r\n')
+end
+if ok and status=='200 OK' and kind=='tailscale' then
+ io.write('Content-Disposition: attachment; filename="EternityX-Tailscale.conf"\r\nProfile-Title: EternityX-Tailscale\r\n')
 end
 if not ok or not status then status,body='404 Not Found','Not found' end
 if ok and status=='200 OK' then io.write('Profile-Update-Interval: 1\r\n') end
